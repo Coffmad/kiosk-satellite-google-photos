@@ -122,6 +122,25 @@ final class Native {
     static final class Screen {
         private final List<Display> displays = new CopyOnWriteArrayList<>();
         private volatile Scene scene;
+        private volatile int width;
+        private volatile int height;
+        private volatile Runnable resizeListener;
+
+        /** The slideshow view's size, from the main thread. Tells the listener when it changes. */
+        void resized(int newWidth, int newHeight) {
+            if (newWidth <= 0 || newHeight <= 0 || newWidth == width && newHeight == height) return;
+            width = newWidth;
+            height = newHeight;
+            Runnable listener = resizeListener;
+            if (listener != null) listener.run();
+        }
+
+        /** The view's last laid-out size, or 0 before any view has been laid out. */
+        int width() { return width; }
+
+        int height() { return height; }
+
+        void onResize(Runnable listener) { resizeListener = listener; }
 
         void show(Scene next) {
             scene = next;

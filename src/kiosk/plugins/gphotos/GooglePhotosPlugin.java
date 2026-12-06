@@ -141,6 +141,8 @@ public final class GooglePhotosPlugin implements KioskPlugin {
     private volatile boolean screenOn = true;
     private volatile int screenWidth;
     private volatile int screenHeight;
+    /** Whether the slideshow view was last laid out landscape, or null before it has a size. */
+    private volatile Boolean drawnLandscape;
     private volatile boolean stopped;
     private volatile boolean showing;
     private ScheduledExecutorService worker;
@@ -162,6 +164,10 @@ public final class GooglePhotosPlugin implements KioskPlugin {
     private Slides.Frame prefetched;
     private String prefetchedSizing;
     private String lastDocument;
+    /** The album part of the status line, and the full line last shown, so pairing news can be added to it. */
+    private String albumStatus;
+    private boolean albumStatusError;
+    private String shownStatus;
     private int failures;
 
     private final Native.Decoder decoder;
@@ -212,6 +218,15 @@ public final class GooglePhotosPlugin implements KioskPlugin {
         } catch (UnsupportedOperationException | LinkageError olderHost) {
             nativeMode = false;
         }
+        // The view's own size is what is really drawn, so a change of orientation there replaces a pair at once.
+        screen.onResize(() -> {
+            int[] size = screenSize();
+            Boolean landscape = size[0] > 0 && size[1] > 0 ? size[0] > size[1] : null;
+            if (!java.util.Objects.equals(landscape, drawnLandscape)) {
+                drawnLandscape = landscape;
+                schedule(0, false);
+            }
+        });
         message("Loading photos...", null);
         configure(settings);
     }
@@ -341,6 +356,7 @@ public final class GooglePhotosPlugin implements KioskPlugin {
             if (advance || changed || shown == null || !suits(shown.photo(), wanted(c))
                 || shown instanceof Native.Pair && !pairing(c)) showNext(c);
             else redraw(c);
+            publishStatus(c);
             failures = 0;
         } catch (IOException | RuntimeException error) {
             if (stopped) return;
@@ -390,8 +406,11 @@ public final class GooglePhotosPlugin implements KioskPlugin {
         if (prefetchedPhoto != null && indexOf(prefetchedPhoto.id) < 0) clearPrefetch();
         String albums = links.size() == 1 ? "1 album" : links.size() + " albums";
         String time = new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date());
-        status(all.size() + " photos from " + albums + "." + matching(c) + " Updated " + time + "."
-            + (failed > 0 ? " " + failed + " link" + (failed == 1 ? "" : "s") + " failed: " + firstError.getMessage() : ""), failed > 0);
+        albumStatus = all.size() + " photos from " + albums + "." + matching(c) + " Updated " + time + "."
+            + (failed > 0 ? " " + failed + " link" + (failed == 1 ? "" : "s") + " failed: " + firstError.getMessage() : "");
+        albumStatusError = failed > 0;
+        shownStatus = null;
+        publishStatus(c);
     }
 
     private void showNext(Config c) throws IOException {
@@ -541,8 +560,41 @@ public final class GooglePhotosPlugin implements KioskPlugin {
 
     /** Whether vertical photos are paired: the setting is on, the screen is landscape and the native renderer draws. */
     boolean pairing(Config c) {
-        int w = screenWidth, h = screenHeight;
-        return nativeMode && c.pairPortraits && h > 0 && w > h;
+        int[] size = screenSize();
+        return nativeMode && c.pairPortraits && size[1] > 0 && size[0] > size[1];
+    }
+
+    /**
+     * The size of the area photos are drawn in: the slideshow view's own size once it has been laid out, since that is
+     * what is really on screen, otherwise the screen size Kiosk Satellite reported.
+     */
+    int[] screenSize() {
+        int w = screen.width(), h = screen.height();
+        if (nativeMode && w > 0 && h > 0) return new int[] {w, h};
+        return new int[] {screenWidth, screenHeight};
+    }
+
+    /** The album status line with a note on side-by-side pairs, shown again only when it changes. */
+    private void publishStatus(Config c) {
+        if (albumStatus == null) return;
+        String line = albumStatus + pairingNote(c);
+        if (line.equals(shownStatus)) return;
+        shownStatus = line;
+        status(line, albumStatusError);
+    }
+
+    /** Whether vertical photos are being paired and, if not, why. Empty when the setting is off. */
+    String pairingNote(Config c) {
+        if (!c.pairPortraits) return "";
+        if (!nativeMode) return " Side-by-side pairs need Kiosk Satellite 2026.10.35 or later.";
+        int[] size = screenSize();
+        if (size[0] <= 0 || size[1] <= 0) return " Side-by-side pairs start once the screen size is known.";
+        String where = size[0] + "x" + size[1] + (screen.width() > 0 ? " screen" : " screen as reported");
+        if (size[0] <= size[1]) return " No side-by-side pairs on a portrait " + where + ".";
+        if (Boolean.TRUE.equals(wanted(c))) return " No side-by-side pairs while Only photos that match the screen hides vertical photos.";
+        int vertical = 0;
+        for (Album.Photo photo : photos) if (Pairs.portrait(photo)) vertical++;
+        return " Side-by-side pairs on for this " + where + ", " + vertical + " vertical photo" + (vertical == 1 ? "" : "s") + ".";
     }
 
     /**
@@ -604,7 +656,8 @@ public final class GooglePhotosPlugin implements KioskPlugin {
     }
 
     private Boolean screenOrientation(Config c) {
-        int w = screenWidth, h = screenHeight;
+        int[] size = screenSize();
+        int w = size[0], h = size[1];
         return !c.matchOrientation || w <= 0 || h <= 0 || w == h ? null : w > h;
     }
 
@@ -667,14 +720,16 @@ public final class GooglePhotosPlugin implements KioskPlugin {
     }
 
     /** Download settings plus the screen size, which changes when the kiosk turns. */
-    private String sizing(Config c) { return c.sizing() + "|" + screenWidth + "x" + screenHeight; }
+    private String sizing(Config c) { int[] size = screenSize(); return c.sizing() + "|" + size[0] + "x" + size[1]; }
 
     /** The download size: the screen, capped at maxSize on its long side. */
     private int[] box(int maxSize) {
-        int w = screenWidth, h = screenHeight;
-        if (w <= 0 || h <= 0) { w = 16; h = 9; }
+        int[] size = screenSize();
+        int w = size[0], h = size[1];
+        boolean known = w > 0 && h > 0;
+        if (!known) { w = 16; h = 9; }
         double scale = (double) maxSize / Math.max(w, h);
-        if (screenWidth > 0 && scale > 1) scale = 1;
+        if (known && scale > 1) scale = 1;
         return new int[] {(int) Math.round(w * scale), (int) Math.round(h * scale)};
     }
 

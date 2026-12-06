@@ -72,6 +72,7 @@ public final class NativeTest {
         volatile String nativeKey;
         final List<String> pages = new CopyOnWriteArrayList<>();
         volatile String status;
+        volatile int reportedWidth = 2560, reportedHeight = 1600;
         @Override public void publishScreensaverView(String key, String title, OverlayFactory factory) {
             check(GooglePhotosPlugin.KEY.equals(key) && GooglePhotosPlugin.TITLE.equals(title), "Same key and title as the HTML renderer");
             this.nativeKey = key;
@@ -82,7 +83,7 @@ public final class NativeTest {
         @Override public void executeCommand(String command, Map<String, Object> arguments, CommandCallback callback) {
             if ("getDeviceInfo".equals(command)) {
                 Map<String, Object> info = new HashMap<>();
-                info.put("screenWidth", 2560); info.put("screenHeight", 1600);
+                info.put("screenWidth", reportedWidth); info.put("screenHeight", reportedHeight);
                 callback.onResult(true, info, null);
             } else callback.onResult(true, false, null);
         }
@@ -124,6 +125,7 @@ public final class NativeTest {
         java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"));
         nativeSlideshow();
         portraitPairs();
+        viewSizeDecides();
         fallbackOnOlderHosts();
         screenKeepsLatestScene();
         System.out.println("NativeTest passed");
@@ -268,6 +270,46 @@ public final class NativeTest {
                 plugin.execute("next", Collections.<String, Object>emptyMap());
                 await(() -> view.scenes.size() > before, "Next slide");
             }
+        } finally {
+            plugin.stop();
+        }
+    }
+
+    /** A kiosk that reports its natural portrait size while the view it draws in is landscape. */
+    static void viewSizeDecides() throws Exception {
+        PortraitHttp http = new PortraitHttp();
+        FakeDecoder decoder = new FakeDecoder();
+        Host host = new Host();
+        host.reportedWidth = 1600;
+        host.reportedHeight = 2560;
+        GooglePhotosPlugin plugin = new GooglePhotosPlugin(http, new SourcesTest.FakeShrinker(), decoder);
+        try {
+            plugin.start(host, settings(SHORT));
+            Native.Screen screen = screenOf(host.factory);
+            Recorder view = new Recorder();
+            screen.attach(view);
+            await(() -> view.last() != null && !view.last().isMessage(), "First slide shown");
+            await(() -> host.status != null && host.status.contains("No side-by-side pairs on a portrait 1600x2560 screen as reported."),
+                "Status explains why there are no pairs: " + host.status);
+            for (int step = 0; step < 3; step++) {
+                check(view.last().current.partner == null, "No pairs while the screen seems portrait");
+                int before = view.scenes.size();
+                plugin.execute("next", Collections.<String, Object>emptyMap());
+                await(() -> view.scenes.size() > before, "Next slide");
+            }
+            // The view is laid out landscape. Its size wins over the reported one.
+            screen.resized(2560, 1600);
+            await(() -> host.status != null && host.status.contains("Side-by-side pairs on for this 2560x1600 screen, 4 vertical photos."),
+                "Status reports pairing on: " + host.status);
+            boolean paired = false;
+            for (int step = 0; step < 6 && !paired; step++) {
+                paired = view.last().current.partner != null;
+                int before = view.scenes.size();
+                plugin.execute("next", Collections.<String, Object>emptyMap());
+                await(() -> view.scenes.size() > before, "Next slide");
+            }
+            check(paired, "Pairs once the view is landscape");
+            check(view.last().current.picture.width < 2600, "Downloads sized for the landscape view");
         } finally {
             plugin.stop();
         }

@@ -32,6 +32,8 @@ final class SlideshowView extends View implements Native.Display {
     private Native.Scene scene;
     private boolean visible;
     private boolean failed;
+    /** Told this view's size, so the plugin knows the real shape of the area it draws in. */
+    private Native.Screen screen;
 
     SlideshowView(Context context, KsTheme theme) {
         super(context);
@@ -56,6 +58,13 @@ final class SlideshowView extends View implements Native.Display {
         captionPaint.setTypeface(theme.typeface(400));
         titlePaint.setTypeface(theme.typeface(400));
         detailPaint.setTypeface(theme.typeface(400));
+    }
+
+    @Override
+    protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
+        super.onSizeChanged(width, height, oldWidth, oldHeight);
+        Native.Screen s = screen;
+        if (s != null) s.resized(width, height);
     }
 
     /** From the worker thread. */
@@ -243,6 +252,7 @@ final class SlideshowView extends View implements Native.Display {
 
         @Override public View create(Context context, KsTheme theme) {
             SlideshowView view = new SlideshowView(context, theme);
+            view.screen = screen;
             screen.attach(view);
             return view;
         }
