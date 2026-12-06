@@ -88,7 +88,7 @@ public final class GooglePhotosPlugin implements KioskPlugin {
             background = string(settings.get("backgroundColor"), "#000000");
             Object dates = settings.get("dateCaption");
             date = DATE_MONTH.equals(dates) || DATE_FULL.equals(dates) ? (String) dates : "";
-            location = !Boolean.FALSE.equals(settings.get("showLocation"));
+            location = Boolean.TRUE.equals(settings.get("showLocation"));
             language = languageCode(settings.get("locationLanguage"));
             String place = string(settings.get("captionPosition"), "Bottom right");
             captionTop = place.startsWith("Top");

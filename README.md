@@ -16,7 +16,7 @@ A [Kiosk Satellite](https://github.com/jxlarrea/kiosk-satellite) plugin that tur
 
 ### Where the photo was taken
 
-With **Show where the photo was taken** on, the caption names the nearest town and country, such as *Eindhoven, Netherlands*, next to the date if that is on. **Caption position** puts the caption in any corner, or centered at the top or bottom, so it stays clear of the clock and widgets.
+Turn on **Show where the photo was taken** (off by default) and the caption names the nearest town and country, such as *Eindhoven, Netherlands*, next to the date if that is on. **Caption position** puts the caption in any corner, or centered at the top or bottom, so it stays clear of the clock and widgets.
 
 - The **Caption** settings also style the caption with the same choices as Kiosk Satellite's clock and widgets: **Font family** (Rubik, Nunito, Inter, Oswald, Roboto Slab, the system families or LCD), **Font weight**, **Caption size**, **Caption color** and **Text drop shadow**. Plugins cannot read Kiosk Satellite's own font settings, so set them here to match. The extra fonts ship with the plugin (licenses in `assets/fonts`) and need Kiosk Satellite 2026.10.35 or later.
 - The location comes from the GPS data OneDrive keeps for each photo. Shared links from the other services don't include GPS, so their photos show no location.

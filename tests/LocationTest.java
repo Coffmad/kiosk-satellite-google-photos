@@ -91,9 +91,11 @@ public final class LocationTest {
 
         // Captions.
         Map<String, Object> settings = new HashMap<>();
-        GooglePhotosPlugin.Config on = new GooglePhotosPlugin.Config(settings);
         photo.place = "Eindhoven, Nederland";
-        check("Eindhoven, Nederland".equals(GooglePhotosPlugin.caption(photo, on)), "Location caption on by default");
+        check(GooglePhotosPlugin.caption(photo, new GooglePhotosPlugin.Config(settings)).isEmpty(), "Location caption off by default");
+        settings.put("showLocation", true);
+        GooglePhotosPlugin.Config on = new GooglePhotosPlugin.Config(settings);
+        check("Eindhoven, Nederland".equals(GooglePhotosPlugin.caption(photo, on)), "Location caption when turned on");
         settings.put("dateCaption", "Month and year");
         Album.Photo dated = new Album.Photo(Album.Source.ONEDRIVE, "x", "u", "", 4, 3, 981158400000L, 51.44, 5.47);
         dated.place = "Eindhoven, Nederland";

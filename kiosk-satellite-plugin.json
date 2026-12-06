@@ -193,7 +193,7 @@
       "key": "showLocation",
       "type": "boolean",
       "title": "Show where the photo was taken",
-      "default": true,
+      "default": false,
       "group": "Caption",
       "description": "Shows the nearest town and country, such as \"Eindhoven, Netherlands\", in the caption. Needs GPS data in the photo, which OneDrive albums provide. Town names come from OpenStreetMap; only the coordinates are sent."
     },
