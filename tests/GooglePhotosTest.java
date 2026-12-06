@@ -470,21 +470,31 @@ public final class GooglePhotosTest {
         List<Album.Photo> photos = Arrays.asList(first, landscape, square, unknown, sameWeek, nextYear, undated);
         // The bag is drawn from its end: undated (6) comes next, then nextYear (5), then sameWeek (4).
         List<Integer> bag = new ArrayList<>(Arrays.asList(1, 2, 3, 4, 5, 6));
-        check(Pairs.partner(bag, photos, first, true) == 3, "Closest date within a month wins over shuffle order");
+        check(Pairs.partner(bag, photos, first, true, true) == 3, "Closest date within a month wins over shuffle order");
         bag = new ArrayList<>(Arrays.asList(1, 2, 5, 6));
-        check(Pairs.partner(bag, photos, first, true) == 3, "Nothing close: the next vertical photo in the shuffle");
+        check(Pairs.partner(bag, photos, first, true, true) == 3, "Nothing close: the next vertical photo in the shuffle");
         bag = new ArrayList<>(Arrays.asList(5, 1, 2));
-        check(Pairs.partner(bag, photos, first, true) == 0, "Skips photos that are not vertical");
-        check(Pairs.partner(new ArrayList<>(Arrays.asList(1, 2, 3)), photos, first, true) == -1, "No vertical photo left");
-        check(Pairs.partner(new ArrayList<>(Arrays.asList(0)), photos, first, true) == -1, "Never pairs a photo with itself");
+        check(Pairs.partner(bag, photos, first, true, true) == 0, "Skips photos that are not vertical");
+        check(Pairs.partner(new ArrayList<>(Arrays.asList(1, 2, 3)), photos, first, true, true) == -1, "No vertical photo left");
+        check(Pairs.partner(new ArrayList<>(Arrays.asList(0)), photos, first, true, true) == -1, "Never pairs a photo with itself");
         bag = new ArrayList<>(Arrays.asList(4, 5));
-        check(Pairs.partner(bag, photos, undated, true) == 1, "An undated photo takes the next vertical photo");
+        check(Pairs.partner(bag, photos, undated, true, true) == 1, "An undated photo takes the next vertical photo");
 
         // Random takes the next vertical photo in the shuffle even when a close one waits further back.
         bag = new ArrayList<>(Arrays.asList(1, 2, 3, 4, 5, 6));
-        check(Pairs.partner(bag, photos, first, false) == 5, "Random: next vertical photo in the shuffle");
+        check(Pairs.partner(bag, photos, first, false, true) == 5, "Random: next vertical photo in the shuffle");
         bag = new ArrayList<>(Arrays.asList(4, 1, 2));
-        check(Pairs.partner(bag, photos, first, false) == 0, "Random still skips photos that are not vertical");
+        check(Pairs.partner(bag, photos, first, false, true) == 0, "Random still skips photos that are not vertical");
+
+        // On a portrait screen horizontal photos pair instead.
+        check(Pairs.landscape(landscape) && !Pairs.landscape(first) && !Pairs.landscape(square) && !Pairs.landscape(unknown), "Horizontal photos");
+        Album.Photo wideSoon = new Album.Photo("wideSoon", LH3 + "wideSoon", 4000, 3000, t + day);
+        Album.Photo wideLater = new Album.Photo("wideLater", LH3 + "wideLater", 1920, 1080, t + 200 * day);
+        List<Album.Photo> wide = Arrays.asList(landscape, wideSoon, wideLater, first, square);
+        bag = new ArrayList<>(Arrays.asList(1, 2, 3, 4));
+        check(Pairs.partner(bag, wide, landscape, true, false) == 0, "Closest horizontal photo, skipping vertical and square ones");
+        check(Pairs.partner(bag, wide, landscape, false, false) == 1, "Random: next horizontal photo");
+        check(Pairs.partner(new ArrayList<>(Arrays.asList(3, 4)), wide, landscape, true, false) == -1, "No horizontal photo left");
 
         Map<String, Object> settings = settings(SHORT);
         check(new GooglePhotosPlugin.Config(settings).pairPortraits, "Pairing on by default");

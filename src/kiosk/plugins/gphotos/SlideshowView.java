@@ -144,19 +144,28 @@ final class SlideshowView extends View implements Native.Display {
         canvas.drawRect(0, 0, width, height, fillPaint);
         if (layer.partner == null) {
             drawPicture(canvas, layer.picture, layer.fit, style, alpha, now, layer.start, 0, 0, width, height);
-            if (!layer.caption.isEmpty()) drawCaption(canvas, layer.caption, alpha, width, width, height);
+            if (!layer.caption.isEmpty()) drawCaption(canvas, layer.caption, alpha, width, height, width, height);
             return;
         }
-        // Two vertical photos, each filling its half, with a thin line between them.
+        // Two photos, each filling its half, with a thin line between them: side by side, or stacked.
         float gap = Math.max(2f, Math.min(width, height) / 200f);
-        float half = (width - gap) / 2f;
-        drawPicture(canvas, layer.picture, layer.fit, style, alpha, now, layer.start, 0, 0, half, height);
-        drawPicture(canvas, layer.partner, layer.partnerFit, style, alpha, now, layer.start, width - half, 0, half, height);
         fillPaint.setColor(parse(layer.divider));
         fillPaint.setAlpha(alpha);
-        canvas.drawRect(half, 0, width - half, height, fillPaint);
-        if (!layer.caption.isEmpty()) drawCaption(canvas, layer.caption, alpha, half, width, height);
-        if (!layer.partnerCaption.isEmpty()) drawCaption(canvas, layer.partnerCaption, alpha, width, width, height);
+        if (layer.stacked) {
+            float half = (height - gap) / 2f;
+            drawPicture(canvas, layer.picture, layer.fit, style, alpha, now, layer.start, 0, 0, width, half);
+            drawPicture(canvas, layer.partner, layer.partnerFit, style, alpha, now, layer.start, 0, height - half, width, half);
+            canvas.drawRect(0, half, width, height - half, fillPaint);
+            if (!layer.caption.isEmpty()) drawCaption(canvas, layer.caption, alpha, width, half, width, height);
+            if (!layer.partnerCaption.isEmpty()) drawCaption(canvas, layer.partnerCaption, alpha, width, height, width, height);
+        } else {
+            float half = (width - gap) / 2f;
+            drawPicture(canvas, layer.picture, layer.fit, style, alpha, now, layer.start, 0, 0, half, height);
+            drawPicture(canvas, layer.partner, layer.partnerFit, style, alpha, now, layer.start, width - half, 0, half, height);
+            canvas.drawRect(half, 0, width - half, height, fillPaint);
+            if (!layer.caption.isEmpty()) drawCaption(canvas, layer.caption, alpha, half, height, width, height);
+            if (!layer.partnerCaption.isEmpty()) drawCaption(canvas, layer.partnerCaption, alpha, width, height, width, height);
+        }
     }
 
     /** One picture within the area at left, top of size w x h, clipped to it, with its background and slow zoom. */
@@ -202,16 +211,16 @@ final class SlideshowView extends View implements Native.Display {
     }
 
     /**
-     * Bottom right of the area ending at right, like the HTML renderer: 2.6% of the screen's short side, 3% in from the
-     * edges, with a soft shadow.
+     * Bottom right of the area ending at right and bottom, like the HTML renderer: 2.6% of the screen's short side, 3%
+     * in from the edges, with a soft shadow.
      */
-    private void drawCaption(Canvas canvas, String caption, int alpha, float right, int width, int height) {
+    private void drawCaption(Canvas canvas, String caption, int alpha, float right, float bottom, int width, int height) {
         float unit = Math.min(width, height) / 100f;
         captionPaint.setTextSize(2.6f * unit);
         captionPaint.setShadowLayer(1.5f * unit, 0, 0, Color.BLACK);
         captionPaint.setAlpha((int) (alpha * 0.85f));
         float textWidth = captionPaint.measureText(caption);
-        canvas.drawText(caption, right - 3 * unit - textWidth, height - 3 * unit - captionPaint.descent(), captionPaint);
+        canvas.drawText(caption, right - 3 * unit - textWidth, bottom - 3 * unit - captionPaint.descent(), captionPaint);
     }
 
     private void drawMessage(Canvas canvas, Native.Scene message, int width, int height) {

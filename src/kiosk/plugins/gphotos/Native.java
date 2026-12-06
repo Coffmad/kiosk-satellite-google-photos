@@ -38,17 +38,22 @@ final class Native {
         @Override public Album.Photo photo() { return photo; }
     }
 
-    /** Two vertical photos shown side by side on a landscape screen, each decoded for half of it. */
+    /**
+     * Two photos shown together, each decoded for half the screen: vertical photos side by side on a landscape screen,
+     * or horizontal photos stacked on a portrait one. First is the left or top one.
+     */
     static final class Pair implements Slides.Frame {
-        final Picture left;
-        final Picture right;
+        final Picture first;
+        final Picture second;
+        final boolean stacked;
 
-        Pair(Picture left, Picture right) {
-            this.left = left;
-            this.right = right;
+        Pair(Picture first, Picture second, boolean stacked) {
+            this.first = first;
+            this.second = second;
+            this.stacked = stacked;
         }
 
-        @Override public Album.Photo photo() { return left.photo; }
+        @Override public Album.Photo photo() { return first.photo; }
     }
 
     /**
@@ -64,14 +69,16 @@ final class Native {
         final String partnerCaption;
         /** Color of the line between a pair, such as #FFFFFF. */
         final String divider;
+        /** A pair one above the other rather than side by side. */
+        final boolean stacked;
         final long start;
 
         Layer(Picture picture, Slides.Fit fit, String caption, long start) {
-            this(picture, fit, caption, null, null, null, null, start);
+            this(picture, fit, caption, null, null, null, null, false, start);
         }
 
         Layer(Picture picture, Slides.Fit fit, String caption, Picture partner, Slides.Fit partnerFit, String partnerCaption,
-              String divider, long start) {
+              String divider, boolean stacked, long start) {
             this.picture = picture;
             this.fit = fit;
             this.caption = caption == null ? "" : caption;
@@ -79,6 +86,7 @@ final class Native {
             this.partnerFit = partnerFit;
             this.partnerCaption = partnerCaption == null ? "" : partnerCaption;
             this.divider = divider == null ? "#FFFFFF" : divider;
+            this.stacked = stacked;
             this.start = start;
         }
     }

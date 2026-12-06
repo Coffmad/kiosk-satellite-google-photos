@@ -163,10 +163,10 @@
     {
       "key": "pairPortraits",
       "type": "boolean",
-      "title": "Pair vertical photos on a landscape screen",
+      "title": "Show photos in pairs",
       "default": true,
       "group": "Photo fit and cropping",
-      "description": "Show two vertical photos side by side, preferring ones taken around the same time, instead of one photo with bars down the sides. Each fills its half unless that would crop more than Crop at most. Needs Kiosk Satellite 2026.10.35 or later."
+      "description": "On a landscape screen, show two vertical photos side by side. On a portrait screen, show two horizontal photos one above the other. Instead of one photo with bars around it. Each fills its half unless that would crop more than Crop at most. Needs Kiosk Satellite 2026.10.35 or later."
     },
     {
       "key": "pairBy",
@@ -178,7 +178,7 @@
         "Random"
       ],
       "group": "Photo fit and cropping",
-      "description": "Closest date pairs a vertical photo with the one taken nearest in time, within a month, so both usually come from the same day or trip. Random takes the next vertical photo in the shuffle.",
+      "description": "Closest date pairs a photo with the one of the same shape taken nearest in time, within a month, so both usually come from the same day or trip. Random takes the next one in the shuffle.",
       "visibleWhen": {
         "key": "pairPortraits",
         "equals": true
@@ -190,7 +190,7 @@
       "title": "Line between paired photos",
       "default": "#FFFFFF",
       "group": "Photo fit and cropping",
-      "description": "Color of the thin line between two vertical photos shown side by side.",
+      "description": "Color of the thin line between two photos shown together.",
       "visibleWhen": {
         "key": "pairPortraits",
         "equals": true

@@ -361,7 +361,7 @@ public final class GooglePhotosPlugin implements KioskPlugin {
             else if (System.currentTimeMillis() - loadedAt > c.refreshMs) refresh(c);
             // A different album, or a photo that no longer suits the screen, is replaced right away.
             if (advance || changed || shown == null || !suits(shown.photo(), wanted(c))
-                || shown instanceof Native.Pair && !pairing(c)) showNext(c);
+                || shown instanceof Native.Pair && (!pairing(c) || ((Native.Pair) shown).stacked != stacking())) showNext(c);
             else redraw(c);
             publishStatus(c);
             failures = 0;
@@ -471,8 +471,8 @@ public final class GooglePhotosPlugin implements KioskPlugin {
     private Native.Layer layer(Slides.Frame frame, long start, Config c) {
         if (frame instanceof Native.Pair) {
             Native.Pair pair = (Native.Pair) frame;
-            return new Native.Layer(pair.left, halfFit(pair.left.photo, c), caption(pair.left.photo, c),
-                pair.right, halfFit(pair.right.photo, c), caption(pair.right.photo, c), c.divider, start);
+            return new Native.Layer(pair.first, halfFit(pair.first.photo, c), caption(pair.first.photo, c),
+                pair.second, halfFit(pair.second.photo, c), caption(pair.second.photo, c), c.divider, pair.stacked, start);
         }
         Native.Picture picture = (Native.Picture) frame;
         return new Native.Layer(picture, fitFor(picture.photo, c), caption(picture.photo, c), start);
@@ -497,12 +497,14 @@ public final class GooglePhotosPlugin implements KioskPlugin {
     }
 
     /**
-     * The fit for one half of a pair. Each half fills its side like Google's displays, unless that would crop more
-     * than the crop limit. Then the whole photo shows on the vertical photos' background, blurred unless set to plain.
+     * The fit for one half of a pair. Each half fills its part of the screen like Google's displays, unless that would
+     * crop more than the crop limit. Then the whole photo shows on the background chosen for its orientation, blurred
+     * unless set to plain.
      */
     Slides.Fit halfFit(Album.Photo photo, Config c) {
         if (photo.width <= 0 || photo.height <= 0 || cropped(photo, halfBox(c)) <= c.cropLimit + 1e-6) return Slides.Fit.FILL;
-        return c.verticalFit == Slides.Fit.PLAIN ? Slides.Fit.PLAIN : Slides.Fit.BLUR;
+        Slides.Fit chosen = photo.height > photo.width ? c.verticalFit : c.horizontalFit;
+        return chosen == Slides.Fit.PLAIN ? Slides.Fit.PLAIN : Slides.Fit.BLUR;
     }
 
     /** The share of a photo that filling the box would crop away, 0 to 1. A small tolerance is added by callers. */
@@ -565,10 +567,19 @@ public final class GooglePhotosPlugin implements KioskPlugin {
         }
     }
 
-    /** Whether vertical photos are paired: the setting is on, the screen is landscape and the native renderer draws. */
+    /**
+     * Whether photos are paired: the setting is on, the screen is not square and the native renderer draws. A landscape
+     * screen pairs vertical photos side by side, a portrait screen horizontal photos one above the other.
+     */
     boolean pairing(Config c) {
         int[] size = screenSize();
-        return nativeMode && c.pairPortraits && size[1] > 0 && size[0] > size[1];
+        return nativeMode && c.pairPortraits && size[0] > 0 && size[1] > 0 && size[0] != size[1];
+    }
+
+    /** True when pairs are stacked one above the other, on a portrait screen. */
+    private boolean stacking() {
+        int[] size = screenSize();
+        return size[1] > size[0];
     }
 
     /**
@@ -581,7 +592,7 @@ public final class GooglePhotosPlugin implements KioskPlugin {
         return new int[] {screenWidth, screenHeight};
     }
 
-    /** The album status line with a note on side-by-side pairs, shown again only when it changes. */
+    /** The album status line with a note on pairs, shown again only when it changes. */
     private void publishStatus(Config c) {
         if (albumStatus == null) return;
         String line = albumStatus + pairingNote(c);
@@ -590,65 +601,69 @@ public final class GooglePhotosPlugin implements KioskPlugin {
         status(line, albumStatusError);
     }
 
-    /** Whether vertical photos are being paired and, if not, why. Empty when the setting is off. */
+    /** Whether photos are being paired and, if not, why. Empty when the setting is off. */
     String pairingNote(Config c) {
         if (!c.pairPortraits) return "";
-        if (!nativeMode) return " Side-by-side pairs need Kiosk Satellite 2026.10.35 or later.";
+        if (!nativeMode) return " Photo pairs need Kiosk Satellite 2026.10.35 or later.";
         int[] size = screenSize();
-        if (size[0] <= 0 || size[1] <= 0) return " Side-by-side pairs start once the screen size is known.";
+        if (size[0] <= 0 || size[1] <= 0) return " Photo pairs start once the screen size is known.";
         String where = size[0] + "x" + size[1] + (screen.width() > 0 ? " screen" : " screen as reported");
-        if (size[0] <= size[1]) return " No side-by-side pairs on a portrait " + where + ".";
-        if (Boolean.TRUE.equals(wanted(c))) return " No side-by-side pairs while Only photos that match the screen hides vertical photos.";
-        int vertical = 0;
-        for (Album.Photo photo : photos) if (Pairs.portrait(photo)) vertical++;
-        return " Side-by-side pairs on for this " + where + ", " + vertical + " vertical photo" + (vertical == 1 ? "" : "s") + ".";
+        if (size[0] == size[1]) return " No photo pairs on a square " + where + ".";
+        boolean tall = !stacking();
+        String kind = tall ? "vertical" : "horizontal";
+        if (wanted(c) != null) return " No photo pairs while Only photos that match the screen hides " + kind + " photos.";
+        int count = 0;
+        for (Album.Photo photo : photos) if (Pairs.shaped(photo, tall)) count++;
+        return (tall ? " Side-by-side" : " Stacked") + " pairs on for this " + where + ", " + count + " " + kind + " photo"
+            + (count == 1 ? "" : "s") + ".";
     }
 
     /**
-     * A second vertical photo to show beside the first, taken from the shuffle bag or the next one in album order, so
-     * it counts as shown. Null when pairing is off, the first photo is not vertical or no vertical photo is left.
+     * A second photo of the same shape to show with the first, taken from the shuffle bag or the next one in album
+     * order, so it counts as shown: a vertical photo on a landscape screen, a horizontal one on a portrait screen. Null
+     * when pairing is off, the first photo has the screen's own shape or no photo of the right shape is left.
      */
     private Album.Photo partner(Config c, Album.Photo first) {
-        if (!pairing(c) || !Pairs.portrait(first) || photos.size() < 2) return null;
+        boolean tall = !stacking();
+        if (!pairing(c) || !Pairs.shaped(first, tall) || photos.size() < 2) return null;
         if (!c.shuffle) {
             int next = (position + 1) % photos.size();
             Album.Photo candidate = photos.get(next);
-            if (!Pairs.portrait(candidate) || candidate.id.equals(first.id)) return null;
+            if (!Pairs.shaped(candidate, tall) || candidate.id.equals(first.id)) return null;
             position = next;
             return candidate;
         }
-        int chosen = Pairs.partner(bag, photos, first, c.pairByDate);
+        int chosen = Pairs.partner(bag, photos, first, c.pairByDate, tall);
         return chosen < 0 ? null : photos.get(bag.remove(chosen));
     }
 
     /**
      * The next slide for a photo: a pair of half-screen pictures when a partner is found, otherwise the photo alone.
-     * The earlier photo goes on the left. If the partner fails to download, the first photo shows alone.
+     * The earlier photo goes on the left, or on top. If one of the pair fails to download, the other shows alone.
      */
     private Slides.Frame slide(Album.Photo first, Config c) throws IOException {
         Album.Photo second = partner(c, first);
         if (second != null) {
-            Album.Photo left = first, right = second;
-            if (left.taken > 0 && right.taken > 0 && right.taken < left.taken) { left = second; right = first; }
+            Album.Photo earlier = first, later = second;
+            if (earlier.taken > 0 && later.taken > 0 && later.taken < earlier.taken) { earlier = second; later = first; }
             int[] half = halfBox(c);
-            Slides.Frame leftImage = null;
+            Slides.Frame earlierImage = null;
             try {
-                leftImage = download(left, c, half, halfFit(left, c));
-                Slides.Frame rightImage = download(right, c, half, halfFit(right, c));
-                return new Native.Pair((Native.Picture) leftImage, (Native.Picture) rightImage);
+                earlierImage = download(earlier, c, half, halfFit(earlier, c));
+                Slides.Frame laterImage = download(later, c, half, halfFit(later, c));
+                return new Native.Pair((Native.Picture) earlierImage, (Native.Picture) laterImage, stacking());
             } catch (IOException | IllegalArgumentException failed) {
                 // Whichever photo still downloads shows alone, sized for the whole screen.
-                if (leftImage == null) first = right;
-                else first = left;
+                first = earlierImage == null ? later : earlier;
             }
         }
         return download(first, c);
     }
 
-    /** The download box for one half of a pair. */
+    /** The download box for one half of a pair: the left or right half, or the top or bottom half when stacked. */
     private int[] halfBox(Config c) {
         int[] box = box(c.maxSize);
-        return new int[] {Math.max(1, box[0] / 2), box[1]};
+        return stacking() ? new int[] {box[0], Math.max(1, box[1] / 2)} : new int[] {Math.max(1, box[0] / 2), box[1]};
     }
 
     /**
