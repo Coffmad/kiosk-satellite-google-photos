@@ -62,6 +62,7 @@ public final class GooglePhotosPlugin implements KioskPlugin {
         final String background;
         final String date;
         final boolean location;
+        final boolean debugLocation;
         final int captionX;
         final boolean captionTop;
         final Slides.Font font;
@@ -87,6 +88,7 @@ public final class GooglePhotosPlugin implements KioskPlugin {
             Object dates = settings.get("dateCaption");
             date = DATE_MONTH.equals(dates) || DATE_FULL.equals(dates) ? (String) dates : "";
             location = !Boolean.FALSE.equals(settings.get("showLocation"));
+            debugLocation = Boolean.TRUE.equals(settings.get("debugLocation"));
             String place = string(settings.get("captionPosition"), "Bottom right");
             captionTop = place.startsWith("Top");
             captionX = place.endsWith("left") ? 0 : place.endsWith("center") ? 1 : 2;
@@ -108,7 +110,7 @@ public final class GooglePhotosPlugin implements KioskPlugin {
 
         private String key() {
             return links + "|" + refreshMs + "|" + matchOrientation + "|" + intervalMs + "|" + shuffle + "|" + fadeSeconds + "|" + zoom + "|"
-                + zoomAmount + "|" + focusY + "|" + background + "|" + date + "|" + location + "|" + captionX + "|" + captionTop + "|" + font.css() + "|" + sizing();
+                + zoomAmount + "|" + focusY + "|" + background + "|" + date + "|" + location + "|" + debugLocation + "|" + captionX + "|" + captionTop + "|" + font.css() + "|" + sizing();
         }
 
         @Override public boolean equals(Object other) { return other instanceof Config && key().equals(((Config) other).key()); }
@@ -493,10 +495,23 @@ public final class GooglePhotosPlugin implements KioskPlugin {
     }
 
     static String caption(Album.Photo photo, Config c) {
-        String place = c.location && photo.place != null ? photo.place : "";
+        String place = c.location ? placeCaption(photo, c.debugLocation) : "";
         String date = dateCaption(photo, c);
         if (place.isEmpty()) return date;
         return date.isEmpty() ? place : place + " \u00b7 " + date;
+    }
+
+    static final String NO_LOCATION = "No location available";
+    static final String LOOKUP_FAILED = "Location lookup failed";
+    static final String NO_TOWN = "No town at this location";
+
+    /** The town, or with debug on, why there is none. */
+    private static String placeCaption(Album.Photo photo, boolean debug) {
+        String place = photo.place;
+        if (place != null && !place.isEmpty()) return place;
+        if (!debug) return "";
+        if (!Places.valid(photo.latitude, photo.longitude)) return NO_LOCATION;
+        return place == null ? LOOKUP_FAILED : NO_TOWN;
     }
 
     private static String dateCaption(Album.Photo photo, Config c) {

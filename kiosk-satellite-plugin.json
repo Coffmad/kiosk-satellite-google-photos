@@ -198,6 +198,18 @@
       "description": "Shows the nearest town and country, such as \"Eindhoven, Netherlands\", in the bottom right corner. Needs GPS data in the photo, which OneDrive albums provide. Town names come from OpenStreetMap (nominatim.openstreetmap.org); only the coordinates are sent."
     },
     {
+      "key": "debugLocation",
+      "type": "boolean",
+      "title": "Debug location",
+      "default": false,
+      "group": "Caption",
+      "description": "Says why a photo shows no town: \"No location available\" when the photo has no GPS data, \"Location lookup failed\" when OpenStreetMap could not be reached, or \"No town at this location\" for places such as the open sea.",
+      "visibleWhen": {
+        "key": "showLocation",
+        "equals": true
+      }
+    },
+    {
       "key": "captionPosition",
       "type": "select",
       "title": "Caption position",
