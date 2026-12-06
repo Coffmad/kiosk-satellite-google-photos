@@ -224,6 +224,26 @@ public final class GooglePhotosTest {
         Map<String, Album.Photo> bare = new LinkedHashMap<>();
         Album.collect("[\"AF1QipPhotoBare0000000\",[\"" + LH3 + "bare\",800,600]]", bare);
         check(bare.size() == 1 && bare.values().iterator().next().taken == 0, "Photo without a date");
+        // Videos carry key 76647426 at the end of their item and are skipped. Motion photos (146008172) stay.
+        Map<String, Album.Photo> mixed = new LinkedHashMap<>();
+        String video = "[\"AF1QipVideoOne00000000\",[\"" + LH3 + "video\",1080,1920,null,null,null,null,null,[1]],1608000000000,"
+            + "\"hash\",0,null,null,{\"76647426\":[null,12345,[[\"stream\"]]]}]";
+        String motion = "[\"AF1QipMotionOne0000000\",[\"" + LH3 + "motion\",3000,4000,null,null,null,null,null,[1]],1608000000000,"
+            + "\"hash\",0,null,null,{\"146008172\":[1]}]";
+        String still = "[\"AF1QipStillOne00000000\",[\"" + LH3 + "still\",3000,4000],1608000000000,\"x]\\\"[\",0]";
+        Album.collect("[[" + video + "," + motion + "," + still + "]]", mixed);
+        check(mixed.keySet().equals(new java.util.LinkedHashSet<>(Arrays.asList("AF1QipMotionOne0000000", "AF1QipStillOne00000000"))),
+            "Video skipped, motion and still photos kept: " + mixed.keySet());
+        // A video key in the next item does not mark the one before it.
+        Map<String, Album.Photo> neighbours = new LinkedHashMap<>();
+        Album.collect("[[" + still + "," + video + "]]", neighbours);
+        check(neighbours.keySet().equals(Collections.singleton("AF1QipStillOne00000000")), "Only the video itself is skipped: " + neighbours.keySet());
+        // The key unquoted, as in a script object, also marks a video. The same digits inside a timestamp do not.
+        Map<String, Album.Photo> loose = new LinkedHashMap<>();
+        String unquoted = video.replace("AF1QipVideoOne00000000", "AF1QipVideoTwo00000000").replace("{\"76647426\":", "{76647426:");
+        String timestamp = still.replace("AF1QipStillOne00000000", "AF1QipStillTwo00000000").replace("1608000000000", "1576647426000");
+        Album.collect("[[" + unquoted + "," + timestamp + "]]", loose);
+        check(loose.keySet().equals(Collections.singleton("AF1QipStillTwo00000000")), "Unquoted key and timestamps: " + loose.keySet());
     }
 
     static void fitAndCaptions() {
