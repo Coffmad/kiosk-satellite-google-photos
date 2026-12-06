@@ -195,7 +195,7 @@
       "title": "Show where the photo was taken",
       "default": true,
       "group": "Caption",
-      "description": "Shows the nearest town and country, such as \"Eindhoven, Netherlands\", in the bottom right corner. Needs GPS data in the photo, which OneDrive albums provide. Town names come from OpenStreetMap (nominatim.openstreetmap.org); only the coordinates are sent."
+      "description": "Shows the nearest town and country, such as \"Eindhoven, Netherlands\", in the caption. Needs GPS data in the photo, which OneDrive albums provide. Town names come from OpenStreetMap; only the coordinates are sent."
     },
     {
       "key": "locationLanguage",
@@ -222,18 +222,6 @@
       ],
       "group": "Caption",
       "description": "The language of the town and country names. Device language follows the tablet's language. Local language uses the names used on the spot, such as München and Deutschland. Where OpenStreetMap has no name in the chosen language, the English or local name shows.",
-      "visibleWhen": {
-        "key": "showLocation",
-        "equals": true
-      }
-    },
-    {
-      "key": "debugLocation",
-      "type": "boolean",
-      "title": "Debug location",
-      "default": false,
-      "group": "Caption",
-      "description": "Says why a photo shows no town: \"No location available\" when the photo has no GPS data, \"Location lookup failed\" when OpenStreetMap could not be reached, or \"No town at this location\" for places such as the open sea.",
       "visibleWhen": {
         "key": "showLocation",
         "equals": true
@@ -275,7 +263,7 @@
         "LCD"
       ],
       "group": "Caption",
-      "description": "The same choices as Kiosk Satellite's clock and widgets: Rubik (the app font), Nunito (rounded), Inter (clean grotesque), Oswald (tall condensed), Roboto Slab (slab serif), the Android system families, or LCD (segmented display). Nunito, Inter, Oswald, Roboto Slab and LCD need Kiosk Satellite 2026.10.35 or later, and older versions use a similar built-in font."
+      "description": "The same choices as the Kiosk Satellite clock and widgets."
     },
     {
       "key": "captionFontWeight",

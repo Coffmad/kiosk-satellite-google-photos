@@ -143,22 +143,6 @@ public final class LocationTest {
             new GooglePhotosPlugin.Config(look).style());
         check(page.contains(".caption{position:absolute;right:3vmin;bottom:3vmin;color:#FFCC00"), "HTML renderer uses the font");
 
-        // Debug location.
-        Map<String, Object> debug = new HashMap<>();
-        GooglePhotosPlugin.Config quiet = new GooglePhotosPlugin.Config(debug);
-        Album.Photo noGps = new Album.Photo(Album.Source.ONEDRIVE, "n", "u", "", 4, 3, 0);
-        check(GooglePhotosPlugin.caption(noGps, quiet).isEmpty(), "No GPS shows nothing with debug off");
-        debug.put("debugLocation", true);
-        GooglePhotosPlugin.Config loud = new GooglePhotosPlugin.Config(debug);
-        check(GooglePhotosPlugin.NO_LOCATION.equals(GooglePhotosPlugin.caption(noGps, loud)), "No GPS message with debug on");
-        Album.Photo pending = new Album.Photo(Album.Source.ONEDRIVE, "p", "u", "", 4, 3, 0, 51.4, 5.4);
-        check(GooglePhotosPlugin.LOOKUP_FAILED.equals(GooglePhotosPlugin.caption(pending, loud)), "Failed lookup message");
-        pending.place = "";
-        check(GooglePhotosPlugin.NO_TOWN.equals(GooglePhotosPlugin.caption(pending, loud)), "No town message");
-        pending.place = "Eindhoven, Nederland";
-        check("Eindhoven, Nederland".equals(GooglePhotosPlugin.caption(pending, loud)), "A found town shows as usual");
-        check(!loud.equals(quiet), "Turning debug on redraws");
-
         // Location language.
         Map<String, Object> lang = new HashMap<>();
         check(new GooglePhotosPlugin.Config(lang).lookupLanguage().equals(java.util.Locale.getDefault().getLanguage()), "Device language by default");
