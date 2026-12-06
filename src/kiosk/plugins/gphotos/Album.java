@@ -41,6 +41,8 @@ final class Album {
         final double longitude;
         /** "Town, Country" once looked up, "" when unknown, or null before the lookup. */
         volatile String place;
+        /** The language place was looked up in, so a changed language setting looks it up again. */
+        volatile String placeLanguage;
 
         Photo(String id, String url, int width, int height, long taken) {
             this(Source.GOOGLE, id, url, "", width, height, taken);

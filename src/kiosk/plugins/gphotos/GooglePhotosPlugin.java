@@ -63,6 +63,8 @@ public final class GooglePhotosPlugin implements KioskPlugin {
         final String date;
         final boolean location;
         final boolean debugLocation;
+        /** Language code for town names, Places.LOCAL for local names, or "" for the device language. */
+        final String language;
         final int captionX;
         final boolean captionTop;
         final Slides.Font font;
@@ -89,6 +91,7 @@ public final class GooglePhotosPlugin implements KioskPlugin {
             date = DATE_MONTH.equals(dates) || DATE_FULL.equals(dates) ? (String) dates : "";
             location = !Boolean.FALSE.equals(settings.get("showLocation"));
             debugLocation = Boolean.TRUE.equals(settings.get("debugLocation"));
+            language = languageCode(settings.get("locationLanguage"));
             String place = string(settings.get("captionPosition"), "Bottom right");
             captionTop = place.startsWith("Top");
             captionX = place.endsWith("left") ? 0 : place.endsWith("center") ? 1 : 2;
@@ -110,12 +113,26 @@ public final class GooglePhotosPlugin implements KioskPlugin {
 
         private String key() {
             return links + "|" + refreshMs + "|" + matchOrientation + "|" + intervalMs + "|" + shuffle + "|" + fadeSeconds + "|" + zoom + "|"
-                + zoomAmount + "|" + focusY + "|" + background + "|" + date + "|" + location + "|" + debugLocation + "|" + captionX + "|" + captionTop + "|" + font.css() + "|" + sizing();
+                + zoomAmount + "|" + focusY + "|" + background + "|" + date + "|" + location + "|" + debugLocation + "|" + language + "|" + captionX + "|" + captionTop + "|" + font.css() + "|" + sizing();
         }
 
         @Override public boolean equals(Object other) { return other instanceof Config && key().equals(((Config) other).key()); }
 
         @Override public int hashCode() { return key().hashCode(); }
+
+        /** The language town names are looked up in. */
+        String lookupLanguage() { return language.isEmpty() ? Locale.getDefault().getLanguage() : language; }
+
+        private static final String[][] LANGUAGES = {{"Local language", Places.LOCAL}, {"English", "en"}, {"Nederlands", "nl"},
+            {"Deutsch", "de"}, {"Fran\u00e7ais", "fr"}, {"Espa\u00f1ol", "es"}, {"Italiano", "it"}, {"Portugu\u00eas", "pt"},
+            {"Polski", "pl"}, {"Svenska", "sv"}, {"Dansk", "da"}, {"Norsk", "no"}, {"T\u00fcrk\u00e7e", "tr"}, {"\u65e5\u672c\u8a9e", "ja"},
+            {"\u4e2d\u6587", "zh"}};
+
+        /** The code for a Location language choice, or "" for Device language. */
+        static String languageCode(Object choice) {
+            for (String[] language : LANGUAGES) if (language[0].equals(choice)) return language[1];
+            return "";
+        }
 
         /** Kiosk Satellite's Font weight choices. Default is the caption's regular weight. */
         private static int weight(Object value) {
@@ -443,6 +460,8 @@ public final class GooglePhotosPlugin implements KioskPlugin {
 
     /** Applies display settings to the current photo without moving on. */
     private void redraw(Config c) {
+        // A new language setting renames the photo on screen too.
+        locate(shown.photo(), c);
         if (nativeMode) {
             // The photo keeps its zoom progress. Only the display settings change.
             screen.show(Native.Scene.photo(null, layer((Native.Picture) shown, shownAt, c), shownAt, style(c)));
@@ -523,9 +542,14 @@ public final class GooglePhotosPlugin implements KioskPlugin {
 
     /** Looks up the town the photo was taken in, once per photo. Runs on the worker before the photo shows. */
     private void locate(Album.Photo photo, Config c) {
-        if (!c.location || photo == null || photo.place != null || !Places.valid(photo.latitude, photo.longitude)) return;
-        // A failed lookup leaves place null, so it is tried again the next time the photo comes up.
-        photo.place = places.name(photo.latitude, photo.longitude, Locale.getDefault().getLanguage());
+        if (!c.location || photo == null || !Places.valid(photo.latitude, photo.longitude)) return;
+        String language = c.lookupLanguage();
+        if (photo.place != null && language.equals(photo.placeLanguage)) return;
+        // A failed lookup keeps what the photo had, and it is tried again the next time the photo comes up.
+        String name = places.name(photo.latitude, photo.longitude, language);
+        if (name == null) return;
+        photo.placeLanguage = language;
+        photo.place = name;
     }
 
     private void prefetch(Config c) {

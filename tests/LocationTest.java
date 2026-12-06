@@ -94,7 +94,7 @@ public final class LocationTest {
         Album.Photo dated = new Album.Photo(Album.Source.ONEDRIVE, "x", "u", "", 4, 3, 981158400000L, 51.44, 5.47);
         dated.place = "Eindhoven, Nederland";
         String both = GooglePhotosPlugin.caption(dated, new GooglePhotosPlugin.Config(settings));
-        check(both.startsWith("Eindhoven, Nederland · ") && both.contains("2001"), "Place and date: " + both);
+        check(both.startsWith("Eindhoven, Nederland \u00b7 ") && both.contains("2001"), "Place and date: " + both);
         settings.put("showLocation", false);
         check(!GooglePhotosPlugin.caption(dated, new GooglePhotosPlugin.Config(settings)).contains("Eindhoven"), "Location can be turned off");
         check(!on.equals(new GooglePhotosPlugin.Config(settings)), "Changing the setting redraws");
@@ -154,6 +154,24 @@ public final class LocationTest {
         pending.place = "Eindhoven, Nederland";
         check("Eindhoven, Nederland".equals(GooglePhotosPlugin.caption(pending, loud)), "A found town shows as usual");
         check(!loud.equals(quiet), "Turning debug on redraws");
+
+        // Location language.
+        Map<String, Object> lang = new HashMap<>();
+        check(new GooglePhotosPlugin.Config(lang).lookupLanguage().equals(java.util.Locale.getDefault().getLanguage()), "Device language by default");
+        lang.put("locationLanguage", "Deutsch");
+        GooglePhotosPlugin.Config german = new GooglePhotosPlugin.Config(lang);
+        check("de".equals(german.lookupLanguage()), "Deutsch is de");
+        check(!german.equals(new GooglePhotosPlugin.Config(new HashMap<>())), "Changing the language redraws");
+        lang.put("locationLanguage", "Local language");
+        check(Places.LOCAL.equals(new GooglePhotosPlugin.Config(lang).lookupLanguage()), "Local language");
+        check("und".equals(Places.acceptLanguage(Places.LOCAL)), "Local asks for no particular language");
+        check("de,en;q=0.5".equals(Places.acceptLanguage("de")), "Other languages fall back to English");
+        FakeHttp multi = new FakeHttp();
+        multi.body = "{\"address\":{\"city\":\"M\u00fcnchen\",\"country\":\"Deutschland\"}}";
+        Places bilingual = new Places(multi);
+        bilingual.name(48.14, 11.58, "de");
+        bilingual.name(48.14, 11.58, "en");
+        check(multi.urls.size() == 2, "Each language is looked up and cached separately");
 
         if (failures > 0) {
             System.out.println(failures + " failed");

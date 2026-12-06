@@ -198,6 +198,36 @@
       "description": "Shows the nearest town and country, such as \"Eindhoven, Netherlands\", in the bottom right corner. Needs GPS data in the photo, which OneDrive albums provide. Town names come from OpenStreetMap (nominatim.openstreetmap.org); only the coordinates are sent."
     },
     {
+      "key": "locationLanguage",
+      "type": "select",
+      "title": "Location language",
+      "default": "Device language",
+      "options": [
+        "Device language",
+        "Local language",
+        "English",
+        "Nederlands",
+        "Deutsch",
+        "Français",
+        "Español",
+        "Italiano",
+        "Português",
+        "Polski",
+        "Svenska",
+        "Dansk",
+        "Norsk",
+        "Türkçe",
+        "日本語",
+        "中文"
+      ],
+      "group": "Caption",
+      "description": "The language of the town and country names. Device language follows the tablet's language. Local language uses the names used on the spot, such as München and Deutschland. Where OpenStreetMap has no name in the chosen language, the English or local name shows.",
+      "visibleWhen": {
+        "key": "showLocation",
+        "equals": true
+      }
+    },
+    {
       "key": "debugLocation",
       "type": "boolean",
       "title": "Debug location",

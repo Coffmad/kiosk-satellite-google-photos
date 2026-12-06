@@ -13,6 +13,11 @@ import java.util.Map;
  */
 final class Places {
     static final String API = "https://nominatim.openstreetmap.org/reverse";
+    /**
+     * "Undetermined" in BCP 47. No place has names tagged in it, so Nominatim falls back to each place's own name,
+     * the one used locally, as it does for requests without a language.
+     */
+    static final String LOCAL = "und";
     private static final String USER_AGENT = "KioskSatellite-SharedAlbumScreensaver-Location/1.0";
     private static final long MIN_GAP_MS = 1100;
     private static final int MAX_CACHE = 5000;
@@ -49,7 +54,7 @@ final class Places {
             String url = String.format(Locale.ROOT, "%s?format=jsonv2&zoom=10&addressdetails=1&lat=%.5f&lon=%.5f", API, latitude, longitude);
             Map<String, String> headers = new LinkedHashMap<>();
             headers.put("User-Agent", USER_AGENT);
-            headers.put("Accept-Language", language.isEmpty() ? "en" : language + ",en;q=0.5");
+            headers.put("Accept-Language", acceptLanguage(language));
             Http.Response response = http.request(url, null, null, headers, MAX_BYTES);
             // Rate limits and server errors are not cached, so the photo is tried again next time it shows.
             if (response.status != 200) return null;
@@ -62,6 +67,12 @@ final class Places {
         } catch (IOException | RuntimeException failed) {
             return null;
         }
+    }
+
+    /** Names in the chosen language, falling back to English; LOCAL asks for the names used on the spot. */
+    static String acceptLanguage(String language) {
+        if (LOCAL.equals(language)) return LOCAL;
+        return language.isEmpty() ? "en" : language + ",en;q=0.5";
     }
 
     /** "Town, Country" from a Nominatim reply. An empty string for the sea or anywhere without an address. */
