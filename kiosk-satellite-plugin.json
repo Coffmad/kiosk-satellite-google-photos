@@ -6,7 +6,7 @@
   "apiVersion": 1,
   "minAndroidSdk": 24,
   "entryClass": "kiosk.plugins.gphotos.GooglePhotosPlugin",
-  "description": "Turn shared photo albums into your Kiosk Satellite screensaver: Google Photos, OneDrive, iCloud, Dropbox, Amazon Photos, Flickr, Nextcloud and Synology Photos. Paste one or more album links and choose Shared Albums under Screensaver mode. Photos play in random order with smooth crossfades, separate crop settings for horizontal and vertical photos, optional slow zoom and date captions. No sign-in needed.",
+  "description": "Turn shared photo albums into your Kiosk Satellite screensaver: Google Photos, OneDrive, iCloud, Dropbox, Amazon Photos, Flickr, Nextcloud and Synology Photos. Paste one or more album links and choose Shared Albums under Screensaver mode. Photos play in random order with smooth crossfades, separate crop settings for horizontal and vertical photos, optional slow zoom and date and location captions. No sign-in needed.",
   "author": "Coffmad",
   "license": "Apache-2.0",
   "icon": "icon.png",
@@ -190,6 +190,124 @@
       "description": "A small caption in the bottom right corner."
     },
     {
+      "key": "showLocation",
+      "type": "boolean",
+      "title": "Show where the photo was taken",
+      "default": false,
+      "group": "Caption",
+      "description": "Shows the nearest town and country, such as \"Eindhoven, Netherlands\", in the caption. Needs GPS data in the photo, which OneDrive albums provide. Town names come from OpenStreetMap; only the coordinates are sent."
+    },
+    {
+      "key": "locationLanguage",
+      "type": "select",
+      "title": "Location language",
+      "default": "Device language",
+      "options": [
+        "Device language",
+        "Local language",
+        "English",
+        "Nederlands",
+        "Deutsch",
+        "Français",
+        "Español",
+        "Italiano",
+        "Português",
+        "Polski",
+        "Svenska",
+        "Dansk",
+        "Norsk",
+        "Türkçe",
+        "日本語",
+        "中文"
+      ],
+      "group": "Caption",
+      "description": "The language of the town and country names. Device language follows the tablet's language. Local language uses the names used on the spot, such as München and Deutschland. Where OpenStreetMap has no name in the chosen language, the English or local name shows.",
+      "visibleWhen": {
+        "key": "showLocation",
+        "equals": true
+      }
+    },
+    {
+      "key": "captionPosition",
+      "type": "select",
+      "title": "Caption position",
+      "default": "Bottom right",
+      "options": [
+        "Bottom right",
+        "Bottom center",
+        "Bottom left",
+        "Top right",
+        "Top center",
+        "Top left"
+      ],
+      "group": "Caption",
+      "description": "Where the location and date caption shows. Pick a corner your screensaver clock and widgets don't use."
+    },
+    {
+      "key": "captionFontFamily",
+      "type": "select",
+      "title": "Font family",
+      "default": "Rubik",
+      "options": [
+        "Rubik",
+        "Nunito",
+        "Inter",
+        "Oswald",
+        "Roboto Slab",
+        "System",
+        "Serif",
+        "Condensed",
+        "Monospace",
+        "Casual",
+        "Cursive",
+        "LCD"
+      ],
+      "group": "Caption",
+      "description": "The same choices as the Kiosk Satellite clock and widgets."
+    },
+    {
+      "key": "captionFontWeight",
+      "type": "select",
+      "title": "Font weight",
+      "default": "Default",
+      "options": [
+        "Default",
+        "Light",
+        "Regular",
+        "Medium",
+        "Bold",
+        "Black"
+      ],
+      "group": "Caption",
+      "description": "Default is Regular. The LCD font has one fixed weight."
+    },
+    {
+      "key": "captionSize",
+      "type": "number",
+      "title": "Caption size",
+      "default": 100,
+      "min": 50,
+      "max": 300,
+      "step": 10,
+      "unit": "%",
+      "group": "Caption"
+    },
+    {
+      "key": "captionColor",
+      "type": "color",
+      "title": "Caption color",
+      "default": "#FFFFFF",
+      "group": "Caption"
+    },
+    {
+      "key": "captionShadow",
+      "type": "boolean",
+      "title": "Text drop shadow",
+      "default": true,
+      "group": "Caption",
+      "description": "A soft shadow under the caption, so it stays readable on bright photos."
+    },
+    {
       "key": "maxSize",
       "type": "select",
       "title": "Maximum photo size",
@@ -237,6 +355,9 @@
     },
     {
       "title": "Display"
+    },
+    {
+      "title": "Caption"
     }
   ]
 }

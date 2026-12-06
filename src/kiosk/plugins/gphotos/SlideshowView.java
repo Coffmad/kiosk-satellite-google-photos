@@ -8,6 +8,8 @@ import android.graphics.ColorMatrix;
 import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.os.Build;
 import android.text.Layout;
 import android.text.StaticLayout;
 import android.text.TextPaint;
@@ -32,6 +34,9 @@ final class SlideshowView extends View implements Native.Display {
     private Native.Scene scene;
     private boolean visible;
     private boolean failed;
+    /** The caption typeface for captionFontKey, rebuilt only when the font settings or the theme change. */
+    private Typeface captionFont;
+    private String captionFontKey;
 
     SlideshowView(Context context, KsTheme theme) {
         super(context);
@@ -53,6 +58,7 @@ final class SlideshowView extends View implements Native.Display {
     }
 
     private void applyTheme() {
+        captionFontKey = null;
         captionPaint.setTypeface(theme.typeface(400));
         titlePaint.setTypeface(theme.typeface(400));
         detailPaint.setTypeface(theme.typeface(400));
@@ -153,7 +159,7 @@ final class SlideshowView extends View implements Native.Display {
         photoPaint.setAlpha(alpha);
         canvas.drawBitmap(picture.bitmap, null, rect, photoPaint);
         canvas.restore();
-        if (!layer.caption.isEmpty()) drawCaption(canvas, layer.caption, alpha, width, height);
+        if (!layer.caption.isEmpty()) drawCaption(canvas, layer.caption, style, alpha, width, height);
     }
 
     /** The photo scaled to cover the screen, cropped around focusY: 0 keeps the top, 50 the middle. */
@@ -172,14 +178,52 @@ final class SlideshowView extends View implements Native.Display {
         rect.set(left, top, left + w, top + h);
     }
 
-    /** Bottom right, like the HTML renderer: 2.6% of the short side, 3% in from the edges, with a soft shadow. */
-    private void drawCaption(Canvas canvas, String caption, int alpha, int width, int height) {
+    /**
+     * In the chosen corner, like the HTML renderer: 2.6% of the short side times the size setting, 3% in from the
+     * edges, in the chosen font, color and shadow.
+     */
+    private void drawCaption(Canvas canvas, String caption, Slides.Style style, int alpha, int width, int height) {
+        Slides.Font font = style.font;
         float unit = Math.min(width, height) / 100f;
-        captionPaint.setTextSize(2.6f * unit);
-        captionPaint.setShadowLayer(1.5f * unit, 0, 0, Color.BLACK);
+        captionPaint.setTypeface(captionTypeface(font));
+        captionPaint.setTextSize((float) (2.6f * unit * font.scale));
+        if (font.shadow) captionPaint.setShadowLayer(1.5f * unit, 0, 0, Color.BLACK);
+        else captionPaint.clearShadowLayer();
+        captionPaint.setColor(font.argb());
         captionPaint.setAlpha((int) (alpha * 0.85f));
         float textWidth = captionPaint.measureText(caption);
-        canvas.drawText(caption, width - 3 * unit - textWidth, height - 3 * unit - captionPaint.descent(), captionPaint);
+        float x = style.captionX == 0 ? 3 * unit : style.captionX == 1 ? (width - textWidth) / 2 : width - 3 * unit - textWidth;
+        // ascent() is negative, so the top caption's letters start 3% below the edge.
+        float y = style.captionTop ? 3 * unit - captionPaint.ascent() : height - 3 * unit - captionPaint.descent();
+        canvas.drawText(caption, x, y, captionPaint);
+    }
+
+    /** The bundled font at the chosen weight, a system family, or Rubik from the KS theme. */
+    private Typeface captionTypeface(Slides.Font font) {
+        String key = font.family + "|" + font.weight + "|" + font.path;
+        if (key.equals(captionFontKey)) return captionFont;
+        Typeface face = null;
+        try {
+            if (!font.path.isEmpty()) {
+                if (Build.VERSION.SDK_INT >= 26 && !font.fixedWeight()) {
+                    // The bundled fonts are variable, so any weight from the font's range draws true to the setting.
+                    face = new Typeface.Builder(font.path).setFontVariationSettings("'wght' " + font.weight).build();
+                } else {
+                    face = Typeface.createFromFile(font.path);
+                    if (face != null && !font.fixedWeight() && font.weight >= 600) face = Typeface.create(face, Typeface.BOLD);
+                }
+            } else if (!font.systemFamily().isEmpty()) {
+                Typeface base = Typeface.create(font.systemFamily(), Typeface.NORMAL);
+                face = Build.VERSION.SDK_INT >= 28 ? Typeface.create(base, font.weight, false)
+                    : Typeface.create(base, font.weight >= 600 ? Typeface.BOLD : Typeface.NORMAL);
+            }
+        } catch (RuntimeException unreadable) {
+            face = null;
+        }
+        if (face == null) face = theme.typeface(font.fixedWeight() ? 400 : font.weight);
+        captionFont = face;
+        captionFontKey = key;
+        return face;
     }
 
     private void drawMessage(Canvas canvas, Native.Scene message, int width, int height) {

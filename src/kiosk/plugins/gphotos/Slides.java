@@ -65,6 +65,82 @@ final class Slides {
     }
 
     /** Settings shared by every photo in a document. */
+    /**
+     * Caption lettering, with the same choices as Kiosk Satellite's Font family and Font weight rows, plus a size,
+     * a color and a drop shadow like the clock's.
+     */
+    static final class Font {
+        static final String[] FAMILIES = {"Rubik", "Nunito", "Inter", "Oswald", "Roboto Slab", "System", "Serif",
+            "Condensed", "Monospace", "Casual", "Cursive", "LCD"};
+        static final Font DEFAULT = new Font("Rubik", 400, 1, "#FFFFFF", true, "");
+
+        final String family;
+        /** 100 to 900. The LCD font has one fixed weight. */
+        final int weight;
+        /** Size relative to the default caption, 0.5 to 3. */
+        final double scale;
+        /** #RRGGBB. */
+        final String color;
+        final boolean shadow;
+        /** The bundled font file on the device, or "" for Rubik, the system families or an older KS. */
+        final String path;
+
+        Font(String family, int weight, double scale, String color, boolean shadow, String path) {
+            this.family = java.util.Arrays.asList(FAMILIES).contains(family) ? family : "Rubik";
+            this.weight = Math.max(100, Math.min(900, weight));
+            this.scale = Double.isFinite(scale) ? Math.max(0.5, Math.min(3, scale)) : 1;
+            this.color = color != null && color.matches("#[0-9a-fA-F]{6}") ? color : "#FFFFFF";
+            this.shadow = shadow;
+            this.path = path == null ? "" : path;
+        }
+
+        Font withPath(String file) { return new Font(family, weight, scale, color, shadow, file); }
+
+        /** The font file under assets/ for a bundled family, or "". */
+        static String asset(String family) {
+            switch (family) {
+                case "Nunito": return "fonts/nunito.ttf";
+                case "Inter": return "fonts/inter.ttf";
+                case "Oswald": return "fonts/oswald.ttf";
+                case "Roboto Slab": return "fonts/robotoslab.ttf";
+                case "LCD": return "fonts/dseg14classic.ttf";
+                default: return "";
+            }
+        }
+
+        /** Android's name for a system family, or "" for the others. */
+        String systemFamily() {
+            switch (family) {
+                case "System": return "sans-serif";
+                case "Serif": return "serif";
+                case "Condensed": return "sans-serif-condensed";
+                case "Monospace": return "monospace";
+                case "Casual": return "casual";
+                case "Cursive": return "cursive";
+                default: return "";
+            }
+        }
+
+        boolean fixedWeight() { return "LCD".equals(family); }
+
+        int argb() { return 0xFF000000 | Integer.parseInt(color.substring(1), 16); }
+
+        /** CSS for the HTML renderer. Bundled fonts are not loaded there, so each falls back to a similar generic family. */
+        String css() {
+            String stack;
+            switch (family) {
+                case "Roboto Slab": stack = "'Roboto Slab',serif"; break;
+                case "Oswald": stack = "Oswald,sans-serif-condensed,sans-serif"; break;
+                case "LCD": stack = "monospace"; break;
+                case "Casual": stack = "casual,cursive"; break;
+                default: stack = systemFamily().isEmpty() ? family + ",sans-serif" : systemFamily();
+            }
+            String size = String.format(java.util.Locale.ROOT, "%.2f", 2.6 * scale);
+            return "color:" + color + ";font:" + (fixedWeight() ? 400 : weight) + " " + size + "vmin " + stack + ";"
+                + (shadow ? "text-shadow:0 0 .4vmin #000,0 0 1.5vmin #000" : "text-shadow:none") + ";opacity:.85";
+        }
+    }
+
     static final class Style {
         final boolean crossfade;
         final double fadeSeconds;
@@ -76,9 +152,27 @@ final class Slides {
         final int focusY;
         /** #RRGGBB behind photos that do not fill the screen. */
         final String background;
+        /** Caption corner: 0 left, 1 center, 2 right. */
+        final int captionX;
+        /** Caption along the top edge instead of the bottom. */
+        final boolean captionTop;
+        final Font font;
 
         Style(boolean crossfade, double fadeSeconds, boolean zoom, double zoomAmount, double intervalSeconds,
               int focusY, String background) {
+            this(crossfade, fadeSeconds, zoom, zoomAmount, intervalSeconds, focusY, background, 2, false);
+        }
+
+        Style(boolean crossfade, double fadeSeconds, boolean zoom, double zoomAmount, double intervalSeconds,
+              int focusY, String background, int captionX, boolean captionTop) {
+            this(crossfade, fadeSeconds, zoom, zoomAmount, intervalSeconds, focusY, background, captionX, captionTop, Font.DEFAULT);
+        }
+
+        Style(boolean crossfade, double fadeSeconds, boolean zoom, double zoomAmount, double intervalSeconds,
+              int focusY, String background, int captionX, boolean captionTop, Font font) {
+            this.font = font == null ? Font.DEFAULT : font;
+            this.captionX = Math.max(0, Math.min(2, captionX));
+            this.captionTop = captionTop;
             this.crossfade = crossfade;
             this.fadeSeconds = fadeSeconds;
             this.zoom = zoom;
@@ -86,6 +180,10 @@ final class Slides {
             this.intervalSeconds = intervalSeconds;
             this.focusY = focusY;
             this.background = background != null && background.matches("#[0-9a-fA-F]{6}") ? background : "#000000";
+        }
+
+        Style withFont(Font next) {
+            return new Style(crossfade, fadeSeconds, zoom, zoomAmount, intervalSeconds, focusY, background, captionX, captionTop, next);
         }
     }
 
@@ -115,8 +213,7 @@ final class Slides {
             .append(".photo{object-fit:contain}")
             .append(".fill .photo{object-fit:cover;object-position:50% ").append(style.focusY).append("%}")
             .append(".back{object-fit:cover;filter:blur(36px) brightness(.5);transform:scale(1.2)}")
-            .append(".caption{position:absolute;right:3vmin;bottom:3vmin;color:#fff;font:400 2.6vmin sans-serif;")
-            .append("text-shadow:0 0 .4vmin #000,0 0 1.5vmin #000;opacity:.85}")
+            .append(".caption{position:absolute;").append(captionPlace(style)).append(";").append(style.font.css()).append("}")
             .append("#next{opacity:").append(fade ? "0" : "1").append("}")
             .append("#next.in{opacity:1;transition:opacity ").append(style.fadeSeconds).append("s ease-in-out}")
             .append("@keyframes zoom{from{transform:scale(1)}to{transform:scale(").append(1 + style.zoomAmount).append(")}}")
@@ -142,6 +239,12 @@ final class Slides {
         }
         html.append("}());</script></body></html>");
         return html.toString();
+    }
+
+    /** CSS placing the caption 3% of the short side in from the chosen edges. */
+    static String captionPlace(Style style) {
+        String x = style.captionX == 0 ? "left:3vmin" : style.captionX == 1 ? "left:3vmin;right:3vmin;text-align:center" : "right:3vmin";
+        return x + ";" + (style.captionTop ? "top:3vmin" : "bottom:3vmin");
     }
 
     private static void shot(StringBuilder html, String id, Shot shot, double elapsed) {

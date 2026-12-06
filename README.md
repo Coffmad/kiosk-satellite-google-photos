@@ -8,11 +8,19 @@ A [Kiosk Satellite](https://github.com/jxlarrea/kiosk-satellite) plugin that tur
 - Separate fit settings for horizontal and vertical photos: fill the screen, or show the whole photo over a blurred copy of itself or a plain color.
 - A crop limit, so panoramas and portraits are never cropped beyond what you allow, and a choice of which part stays in view.
 - Adjustable time per photo, crossfade duration and optional slow zoom (Ken Burns) effect.
-- Optional date-taken caption.
+- Optional date-taken caption, and the town and country where the photo was taken (OneDrive albums), in a corner of your choice.
 - Photos show at your screen's full resolution, downloaded one ahead so each change is instant.
 - Picks up new photos added to the album every few hours.
 - OneDrive, Nextcloud and Amazon Photos shares include their subfolders and albums. Videos are skipped wherever the service marks them.
 - All stock screensaver settings still apply: idle timeout, schedules, brightness, motion wake, widgets, At a Glance, pixel shift and Now Playing.
+
+### Where the photo was taken
+
+Turn on **Show where the photo was taken** (off by default) and the caption names the nearest town and country, such as *Eindhoven, Netherlands*, next to the date if that is on. **Caption position** puts the caption in any corner, or centered at the top or bottom, so it stays clear of the clock and widgets.
+
+- The **Caption** settings also style the caption with the same choices as Kiosk Satellite's clock and widgets: **Font family** (Rubik, Nunito, Inter, Oswald, Roboto Slab, the system families or LCD), **Font weight**, **Caption size**, **Caption color** and **Text drop shadow**. Plugins cannot read Kiosk Satellite's own font settings, so set them here to match. The extra fonts ship with the plugin (licenses in `assets/fonts`) and need Kiosk Satellite 2026.10.35 or later.
+- The location comes from the GPS data OneDrive keeps for each photo. Shared links from the other services don't include GPS, so their photos show no location.
+- Town names come from [OpenStreetMap Nominatim](https://nominatim.org/release-docs/latest/api/Reverse/). **Location language** picks their language: the tablet's (default), the local names (such as *München, Deutschland*) or one of 14 languages. Where OpenStreetMap has no name in that language, the English or local name shows. Only the coordinates are sent. Lookups follow Nominatim's usage policy: at most one a second, an identifying User-Agent, and a cache to about 1 km so nearby photos share one lookup. The next photo is looked up while the current one shows.
 
 ## Installation
 

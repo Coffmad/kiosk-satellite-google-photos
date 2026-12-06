@@ -61,6 +61,12 @@ public final class GooglePhotosPlugin implements KioskPlugin {
         final int focusY;
         final String background;
         final String date;
+        final boolean location;
+        /** Language code for town names, Places.LOCAL for local names, or "" for the device language. */
+        final String language;
+        final int captionX;
+        final boolean captionTop;
+        final Slides.Font font;
         final int maxSize;
         final boolean reduceQuality;
 
@@ -82,12 +88,20 @@ public final class GooglePhotosPlugin implements KioskPlugin {
             background = string(settings.get("backgroundColor"), "#000000");
             Object dates = settings.get("dateCaption");
             date = DATE_MONTH.equals(dates) || DATE_FULL.equals(dates) ? (String) dates : "";
+            location = Boolean.TRUE.equals(settings.get("showLocation"));
+            language = languageCode(settings.get("locationLanguage"));
+            String place = string(settings.get("captionPosition"), "Bottom right");
+            captionTop = place.startsWith("Top");
+            captionX = place.endsWith("left") ? 0 : place.endsWith("center") ? 1 : 2;
+            font = new Slides.Font(string(settings.get("captionFontFamily"), "Rubik"), weight(settings.get("captionFontWeight")),
+                number(settings.get("captionSize"), 100, 50, 300) / 100, string(settings.get("captionColor"), "#FFFFFF"),
+                !Boolean.FALSE.equals(settings.get("captionShadow")), "");
             maxSize = "1280 px".equals(settings.get("maxSize")) ? 1280 : "2560 px".equals(settings.get("maxSize")) ? 2560 : 1920;
             reduceQuality = REDUCE_QUALITY.equals(settings.get("oversize"));
         }
 
         Slides.Style style() {
-            return new Slides.Style(crossfade, fadeSeconds, zoom, zoomAmount, intervalMs / 1000.0, focusY, background);
+            return new Slides.Style(crossfade, fadeSeconds, zoom, zoomAmount, intervalMs / 1000.0, focusY, background, captionX, captionTop, font);
         }
 
         /** Settings that change how photos are downloaded, so a prefetched photo can be reused. */
@@ -97,12 +111,35 @@ public final class GooglePhotosPlugin implements KioskPlugin {
 
         private String key() {
             return links + "|" + refreshMs + "|" + matchOrientation + "|" + intervalMs + "|" + shuffle + "|" + fadeSeconds + "|" + zoom + "|"
-                + zoomAmount + "|" + focusY + "|" + background + "|" + date + "|" + sizing();
+                + zoomAmount + "|" + focusY + "|" + background + "|" + date + "|" + location + "|" + language + "|" + captionX + "|" + captionTop + "|" + font.css() + "|" + sizing();
         }
 
         @Override public boolean equals(Object other) { return other instanceof Config && key().equals(((Config) other).key()); }
 
         @Override public int hashCode() { return key().hashCode(); }
+
+        /** The language town names are looked up in. */
+        String lookupLanguage() { return language.isEmpty() ? Locale.getDefault().getLanguage() : language; }
+
+        private static final String[][] LANGUAGES = {{"Local language", Places.LOCAL}, {"English", "en"}, {"Nederlands", "nl"},
+            {"Deutsch", "de"}, {"Fran\u00e7ais", "fr"}, {"Espa\u00f1ol", "es"}, {"Italiano", "it"}, {"Portugu\u00eas", "pt"},
+            {"Polski", "pl"}, {"Svenska", "sv"}, {"Dansk", "da"}, {"Norsk", "no"}, {"T\u00fcrk\u00e7e", "tr"}, {"\u65e5\u672c\u8a9e", "ja"},
+            {"\u4e2d\u6587", "zh"}};
+
+        /** The code for a Location language choice, or "" for Device language. */
+        static String languageCode(Object choice) {
+            for (String[] language : LANGUAGES) if (language[0].equals(choice)) return language[1];
+            return "";
+        }
+
+        /** Kiosk Satellite's Font weight choices. Default is the caption's regular weight. */
+        private static int weight(Object value) {
+            if ("Light".equals(value)) return 300;
+            if ("Medium".equals(value)) return 500;
+            if ("Bold".equals(value)) return 700;
+            if ("Black".equals(value)) return 900;
+            return 400;
+        }
 
         private static Slides.Fit fit(Object value, Slides.Fit fallback) {
             if (FIT_FILL.equals(value)) return Slides.Fit.FILL;
@@ -121,6 +158,7 @@ public final class GooglePhotosPlugin implements KioskPlugin {
 
     private final Http http;
     private final Sources sources;
+    private final Places places;
     private final Random random = new Random();
 
     // Shared between callbacks and the worker.
@@ -168,6 +206,7 @@ public final class GooglePhotosPlugin implements KioskPlugin {
     GooglePhotosPlugin(Http http, Shrinker shrinker, Native.Decoder decoder) {
         this.http = http;
         this.sources = new Sources(http, shrinker);
+        this.places = new Places(http);
         this.decoder = decoder;
     }
 
@@ -401,13 +440,14 @@ public final class GooglePhotosPlugin implements KioskPlugin {
             }
         }
         if (image == null) throw error != null ? error : new IOException("No photo could be downloaded");
+        locate(photo, c);
         long now = System.currentTimeMillis();
         if (nativeMode) {
             Native.Layer previous = shown == null ? null : layer((Native.Picture) shown, shownAt, c);
-            screen.show(Native.Scene.photo(previous, layer((Native.Picture) image, now, c), now, c.style()));
+            screen.show(Native.Scene.photo(previous, layer((Native.Picture) image, now, c), now, style(c)));
         } else {
             publish(Slides.slide(shown == null ? null : shot((Slides.Image) shown, c), (now - shownAt) / 1000.0,
-                shot((Slides.Image) image, c), c.style()));
+                shot((Slides.Image) image, c), style(c)));
         }
         shown = image;
         shownAt = now;
@@ -418,11 +458,13 @@ public final class GooglePhotosPlugin implements KioskPlugin {
 
     /** Applies display settings to the current photo without moving on. */
     private void redraw(Config c) {
+        // A new language setting renames the photo on screen too.
+        locate(shown.photo(), c);
         if (nativeMode) {
             // The photo keeps its zoom progress. Only the display settings change.
-            screen.show(Native.Scene.photo(null, layer((Native.Picture) shown, shownAt, c), shownAt, c.style()));
+            screen.show(Native.Scene.photo(null, layer((Native.Picture) shown, shownAt, c), shownAt, style(c)));
         } else {
-            publish(Slides.slide(null, (System.currentTimeMillis() - shownAt) / 1000.0, shot((Slides.Image) shown, c), c.style()));
+            publish(Slides.slide(null, (System.currentTimeMillis() - shownAt) / 1000.0, shot((Slides.Image) shown, c), style(c)));
         }
     }
 
@@ -432,6 +474,20 @@ public final class GooglePhotosPlugin implements KioskPlugin {
 
     private Native.Layer layer(Native.Picture picture, long start, Config c) {
         return new Native.Layer(picture, fitFor(picture.photo, c), caption(picture.photo, c), start);
+    }
+
+    /** The display style, with the bundled font file for the caption's family where this KS version offers assets. */
+    private Slides.Style style(Config c) {
+        Slides.Style style = c.style();
+        String asset = Slides.Font.asset(style.font.family);
+        PluginHost h = host;
+        if (asset.isEmpty() || h == null) return style;
+        try {
+            return style.withFont(style.font.withPath(h.assetPath(asset)));
+        } catch (RuntimeException older) {
+            // Older KS versions have no plugin assets; the caption falls back to Rubik.
+            return style;
+        }
     }
 
     /** A setup, loading or error message in place of photos. */
@@ -456,10 +512,29 @@ public final class GooglePhotosPlugin implements KioskPlugin {
     }
 
     static String caption(Album.Photo photo, Config c) {
+        String place = c.location && photo.place != null ? photo.place : "";
+        String date = dateCaption(photo, c);
+        if (place.isEmpty()) return date;
+        return date.isEmpty() ? place : place + " \u00b7 " + date;
+    }
+
+    private static String dateCaption(Album.Photo photo, Config c) {
         if (c.date.isEmpty() || photo.taken <= 0) return "";
         Date taken = new Date(photo.taken);
         if (DATE_MONTH.equals(c.date)) return new SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(taken);
         return DateFormat.getDateInstance(DateFormat.LONG, Locale.getDefault()).format(taken);
+    }
+
+    /** Looks up the town the photo was taken in, once per photo. Runs on the worker before the photo shows. */
+    private void locate(Album.Photo photo, Config c) {
+        if (!c.location || photo == null || !Places.valid(photo.latitude, photo.longitude)) return;
+        String language = c.lookupLanguage();
+        if (photo.place != null && language.equals(photo.placeLanguage)) return;
+        // A failed lookup keeps what the photo had, and it is tried again the next time the photo comes up.
+        String name = places.name(photo.latitude, photo.longitude, language);
+        if (name == null) return;
+        photo.placeLanguage = language;
+        photo.place = name;
     }
 
     private void prefetch(Config c) {
@@ -469,6 +544,7 @@ public final class GooglePhotosPlugin implements KioskPlugin {
             prefetched = download(photo, c);
             prefetchedPhoto = photo;
             prefetchedSizing = sizing(c);
+            locate(photo, c);
         } catch (IOException | IllegalArgumentException skipped) {
             // showNext picks another photo if this one is gone.
             clearPrefetch();

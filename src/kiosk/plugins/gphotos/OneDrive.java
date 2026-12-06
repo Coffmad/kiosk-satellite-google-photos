@@ -27,7 +27,7 @@ final class OneDrive {
     static final int MAX_DEPTH = 3;
     static final int MAX_FOLDERS = 100;
     static final int MAX_PHOTOS = 20000;
-    private static final String ITEM_FIELDS = "id,name,file,folder,image,photo,video,parentReference";
+    private static final String ITEM_FIELDS = "id,name,file,folder,image,photo,video,location,parentReference";
     /** Drive and item IDs, such as 0123456789ABCDEF!s0a1b2c3d4e5f. */
     private static final java.util.regex.Pattern ID = java.util.regex.Pattern.compile("[A-Za-z0-9!_.-]+");
 
@@ -113,9 +113,12 @@ final class OneDrive {
         String id = string(item.get("id"));
         if (!ID.matcher(id).matches()) return null;
         long taken = Sources.isoTime(string(map(item.get("photo")).get("takenDateTime")));
+        // OneDrive reads GPS from the photo's EXIF into the location facet.
+        Map<?, ?> location = map(item.get("location"));
         return new Album.Photo(Album.Source.ONEDRIVE, "od:" + drive + ":" + id,
             API + "/drives/" + drive + "/items/" + id + "/thumbnails/0/", "",
-            integer(image.get("width")), integer(image.get("height")), taken);
+            integer(image.get("width")), integer(image.get("height")), taken,
+            decimal(location.get("latitude")), decimal(location.get("longitude")));
     }
 
     private Map<?, ?> json(String url, String what) throws IOException {
@@ -165,6 +168,18 @@ final class OneDrive {
     static Map<?, ?> map(Object value) { return value instanceof Map ? (Map<?, ?>) value : java.util.Collections.emptyMap(); }
 
     static String string(Object value) { return value instanceof String ? (String) value : ""; }
+
+    static double decimal(Object value) {
+        if (value instanceof Number) return ((Number) value).doubleValue();
+        if (value instanceof String) {
+            try {
+                return Double.parseDouble((String) value);
+            } catch (NumberFormatException bad) {
+                return Double.NaN;
+            }
+        }
+        return Double.NaN;
+    }
 
     static int integer(Object value) {
         if (value instanceof Number) return ((Number) value).intValue();
