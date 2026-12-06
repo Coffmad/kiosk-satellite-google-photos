@@ -40,6 +40,10 @@ public final class LocationTest {
         check("Giethoorn, Nederland".equals(Places.parse(
             "{\"address\":{\"village\":\"Giethoorn\",\"county\":\"Steenwijkerland\",\"country\":\"Nederland\"}}")), "Village wins over county");
         check("".equals(Places.parse("{\"error\":\"Unable to geocode\"}")), "Open sea has no name");
+        check("Helsing\u00f8r, Denemarken".equals(Places.parse("{\"address\":{\"town\":\"Helsing\u00f8r\","
+            + "\"municipality\":\"Helsing\u00f8r Municipality\",\"country\":\"Denemarken\"}}")), "Town wins over municipality");
+        check("Hornb\u00e6k, Denemarken".equals(Places.parse("{\"address\":{\"hamlet\":\"Hornb\u00e6k\","
+            + "\"municipality\":\"Helsing\u00f8r Municipality\",\"country\":\"Denemarken\"}}")), "Hamlet wins over municipality");
         check(!Places.valid(Double.NaN, 5) && !Places.valid(0, 0) && !Places.valid(91, 0) && Places.valid(51.44, 5.47), "Coordinate checks");
 
         // Lookups, caching and rate limit.
@@ -47,7 +51,7 @@ public final class LocationTest {
         http.body = "{\"address\":{\"town\":\"Veldhoven\",\"country\":\"Nederland\"}}";
         Places places = new Places(http);
         check("Veldhoven, Nederland".equals(places.name(51.4183, 5.4034, "nl")), "Lookup");
-        check(http.urls.get(0).startsWith("https://nominatim.openstreetmap.org/reverse?") && http.urls.get(0).contains("lat=51.41830")
+        check(http.urls.get(0).startsWith("https://nominatim.openstreetmap.org/reverse?") && http.urls.get(0).contains("zoom=14") && http.urls.get(0).contains("lat=51.41830")
             && http.urls.get(0).contains("lon=5.40340"), "Request URL: " + http.urls.get(0));
         check(http.headers.get(0).get("User-Agent").startsWith("KioskSatellite"), "Identifying User-Agent");
         check(http.headers.get(0).get("Accept-Language").startsWith("nl"), "Language from the tablet");

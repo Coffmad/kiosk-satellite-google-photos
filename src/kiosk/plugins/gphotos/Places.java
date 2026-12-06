@@ -22,8 +22,11 @@ final class Places {
     private static final long MIN_GAP_MS = 1100;
     private static final int MAX_CACHE = 5000;
     private static final int MAX_BYTES = 256 * 1024;
-    /** Address fields that name a town, most specific first. */
-    private static final String[] TOWN_FIELDS = {"city", "town", "village", "municipality", "hamlet", "suburb", "county", "state"};
+    /**
+     * Address fields that name a town, in order of preference. A municipality comes last among the places, since its
+     * name often reads "... Municipality" and rarely has a translation.
+     */
+    private static final String[] TOWN_FIELDS = {"city", "town", "village", "hamlet", "municipality", "suburb", "county", "state"};
 
     private final Http http;
     private final Map<String, String> cache = new LinkedHashMap<String, String>(64, 0.75f, true) {
@@ -51,7 +54,9 @@ final class Places {
             long wait = lastRequest + MIN_GAP_MS - System.currentTimeMillis();
             if (wait > 0) Thread.sleep(wait);
             lastRequest = System.currentTimeMillis();
-            String url = String.format(Locale.ROOT, "%s?format=jsonv2&zoom=10&addressdetails=1&lat=%.5f&lon=%.5f", API, latitude, longitude);
+            // Neighbourhood detail, so the address names the town itself. At city detail, places such as Danish towns
+            // are only named by their municipality.
+            String url = String.format(Locale.ROOT, "%s?format=jsonv2&zoom=14&addressdetails=1&lat=%.5f&lon=%.5f", API, latitude, longitude);
             Map<String, String> headers = new LinkedHashMap<>();
             headers.put("User-Agent", USER_AGENT);
             headers.put("Accept-Language", acceptLanguage(language));
