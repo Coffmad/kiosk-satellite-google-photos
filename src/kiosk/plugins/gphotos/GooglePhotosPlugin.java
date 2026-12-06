@@ -69,6 +69,8 @@ public final class GooglePhotosPlugin implements KioskPlugin {
         final boolean reduceQuality;
         /** Show two vertical photos side by side on a landscape screen. Native renderer only. */
         final boolean pairPortraits;
+        /** Color of the line between paired photos. */
+        final String divider;
 
         Config(Map<String, Object> settings) {
             links = String.join(" ", Album.links(string(settings.get("albumLinks"), "")));
@@ -93,6 +95,7 @@ public final class GooglePhotosPlugin implements KioskPlugin {
             maxSize = "1280 px".equals(settings.get("maxSize")) ? 1280 : "2560 px".equals(settings.get("maxSize")) ? 2560 : 1920;
             reduceQuality = REDUCE_QUALITY.equals(settings.get("oversize"));
             pairPortraits = !Boolean.FALSE.equals(settings.get("pairPortraits"));
+            divider = string(settings.get("pairLineColor"), "#FFFFFF");
         }
 
         Slides.Style style() {
@@ -106,7 +109,7 @@ public final class GooglePhotosPlugin implements KioskPlugin {
 
         private String key() {
             return links + "|" + refreshMs + "|" + matchOrientation + "|" + intervalMs + "|" + shuffle + "|" + monthWeight + "|" + fadeSeconds + "|" + zoom + "|"
-                + zoomAmount + "|" + focusY + "|" + background + "|" + date + "|" + sizing();
+                + zoomAmount + "|" + focusY + "|" + background + "|" + divider + "|" + date + "|" + sizing();
         }
 
         @Override public boolean equals(Object other) { return other instanceof Config && key().equals(((Config) other).key()); }
@@ -465,7 +468,7 @@ public final class GooglePhotosPlugin implements KioskPlugin {
         if (frame instanceof Native.Pair) {
             Native.Pair pair = (Native.Pair) frame;
             return new Native.Layer(pair.left, halfFit(pair.left.photo, c), caption(pair.left.photo, c),
-                pair.right, halfFit(pair.right.photo, c), caption(pair.right.photo, c), start);
+                pair.right, halfFit(pair.right.photo, c), caption(pair.right.photo, c), c.divider, start);
         }
         Native.Picture picture = (Native.Picture) frame;
         return new Native.Layer(picture, fitFor(picture.photo, c), caption(picture.photo, c), start);

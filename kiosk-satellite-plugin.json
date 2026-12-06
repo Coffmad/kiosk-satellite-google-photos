@@ -169,6 +169,18 @@
       "description": "Show two vertical photos side by side, preferring ones taken around the same time, instead of one photo with bars down the sides. Each fills its half unless that would crop more than Crop at most. Needs Kiosk Satellite 2026.10.35 or later."
     },
     {
+      "key": "pairLineColor",
+      "type": "color",
+      "title": "Line between paired photos",
+      "default": "#FFFFFF",
+      "group": "Photo fit and cropping",
+      "description": "Color of the thin line between two vertical photos shown side by side.",
+      "visibleWhen": {
+        "key": "pairPortraits",
+        "equals": true
+      }
+    },
+    {
       "key": "cropLimit",
       "type": "number",
       "title": "Crop at most",

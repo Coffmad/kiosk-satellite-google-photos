@@ -147,11 +147,14 @@ final class SlideshowView extends View implements Native.Display {
             if (!layer.caption.isEmpty()) drawCaption(canvas, layer.caption, alpha, width, width, height);
             return;
         }
-        // Two vertical photos, each filling its half, with a thin line of background between them.
+        // Two vertical photos, each filling its half, with a thin line between them.
         float gap = Math.max(2f, Math.min(width, height) / 200f);
         float half = (width - gap) / 2f;
         drawPicture(canvas, layer.picture, layer.fit, style, alpha, now, layer.start, 0, 0, half, height);
         drawPicture(canvas, layer.partner, layer.partnerFit, style, alpha, now, layer.start, width - half, 0, half, height);
+        fillPaint.setColor(parse(layer.divider));
+        fillPaint.setAlpha(alpha);
+        canvas.drawRect(half, 0, width - half, height, fillPaint);
         if (!layer.caption.isEmpty()) drawCaption(canvas, layer.caption, alpha, half, width, height);
         if (!layer.partnerCaption.isEmpty()) drawCaption(canvas, layer.partnerCaption, alpha, width, width, height);
     }

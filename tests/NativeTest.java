@@ -244,6 +244,7 @@ public final class NativeTest {
                     // Each half is decoded for half the 2560x1600 screen and fills it.
                     check(layer.picture.width < 1300 && layer.partner.width < 1300, "Half-width pictures: " + decoder.calls);
                     check(layer.fit == Slides.Fit.FILL && layer.partnerFit == Slides.Fit.FILL, "Each half fills its side");
+                    check("#FFFFFF".equals(layer.divider), "White line between the pair by default: " + layer.divider);
                 } else {
                     check(layer.partner == null, "A horizontal photo shows alone");
                 }

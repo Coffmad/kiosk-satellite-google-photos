@@ -77,6 +77,7 @@ The plugin subpage shows how many photos were found, or why an album could not b
 | Horizontal photos | **Fill screen (crop)**, **Whole photo, blurred background** or **Whole photo, plain background**. Default Fill screen |
 | Vertical photos | The same choices for portrait photos. Default blurred background |
 | Pair vertical photos on a landscape screen | Shows two vertical photos side by side, each filling its half, instead of one photo with bars down the sides. The partner is the vertical photo taken closest in time, within a month, or else the next one in the shuffle, and the earlier photo goes on the left. A half that would crop more than **Crop at most** shows the whole photo on the vertical photos' background instead. A vertical photo left without a partner shows alone. On by default. Needs Kiosk Satellite 2026.10.35 or later |
+| Line between paired photos | Color of the thin line between paired photos. Default white |
 | Crop at most | With Fill screen, a photo that would lose more than this share of its picture shows whole on a blurred background instead. Default 30%, which fills the screen with ordinary 4:3 and 3:2 photos but keeps panoramas whole. 100% always crops |
 | Keep in view when cropping | **Center**, **Upper part** or **Top**. Upper part keeps heads in frame when a tall photo fills a wide screen |
 | Plain background color | Color around photos set to plain background |

@@ -62,19 +62,23 @@ final class Native {
         final Picture partner;
         final Slides.Fit partnerFit;
         final String partnerCaption;
+        /** Color of the line between a pair, such as #FFFFFF. */
+        final String divider;
         final long start;
 
         Layer(Picture picture, Slides.Fit fit, String caption, long start) {
-            this(picture, fit, caption, null, null, null, start);
+            this(picture, fit, caption, null, null, null, null, start);
         }
 
-        Layer(Picture picture, Slides.Fit fit, String caption, Picture partner, Slides.Fit partnerFit, String partnerCaption, long start) {
+        Layer(Picture picture, Slides.Fit fit, String caption, Picture partner, Slides.Fit partnerFit, String partnerCaption,
+              String divider, long start) {
             this.picture = picture;
             this.fit = fit;
             this.caption = caption == null ? "" : caption;
             this.partner = partner;
             this.partnerFit = partnerFit;
             this.partnerCaption = partnerCaption == null ? "" : partnerCaption;
+            this.divider = divider == null ? "#FFFFFF" : divider;
             this.start = start;
         }
     }
