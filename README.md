@@ -4,7 +4,7 @@ A [Kiosk Satellite](https://github.com/jxlarrea/kiosk-satellite) plugin that tur
 
 - Works with albums shared by link. No sign-in, account or API key.
 - Mix albums from different services by pasting more than one link.
-- Shuffle shows every photo once before repeating, or play in album order.
+- Shuffle shows every photo once before repeating, optionally favoring photos taken in the current month of past years, or play in album order.
 - Separate fit settings for horizontal and vertical photos: fill the screen, or show the whole photo over a blurred copy of itself or a plain color.
 - A crop limit, so panoramas and portraits are never cropped beyond what you allow, and a choice of which part stays in view.
 - Adjustable time per photo, crossfade duration and optional slow zoom (Ken Burns) effect.
@@ -62,7 +62,8 @@ The plugin subpage shows how many photos were found, or why an album could not b
 | Setting | What it does |
 | --- | --- |
 | Time per photo | 5 seconds to 10 minutes |
-| Order | **Shuffle** shows every photo once before repeating. **Album order** follows the album |
+| Order | **Shuffle** shows every photo once before repeating. **Shuffle, weighted to this month** also shows every photo once per round, but photos taken in the current month of any year tend to come up sooner, so December brings back past Decembers. **Album order** follows the album |
+| This month's weight | With the weighted shuffle, how many times more likely a photo from this month is to come next than any other, 2 to 20. Default 5. Photos with no date taken, such as all Dropbox photos, count as other months. A new round starts when the month changes |
 | Transition | **Crossfade** or **Cut** |
 | Crossfade duration | 0.5 to 5 seconds |
 | Slow zoom | Slowly zooms each photo while it shows. Turn it off if older tablets stutter |
