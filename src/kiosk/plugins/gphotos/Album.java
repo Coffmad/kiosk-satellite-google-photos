@@ -36,12 +36,22 @@ final class Album {
         final int width;
         final int height;
         final long taken;
+        /** Where the photo was taken, or NaN when the album gives no location. */
+        final double latitude;
+        final double longitude;
+        /** "Town, Country" once looked up, "" when unknown, or null before the lookup. */
+        volatile String place;
 
         Photo(String id, String url, int width, int height, long taken) {
             this(Source.GOOGLE, id, url, "", width, height, taken);
         }
 
         Photo(Source source, String id, String url, String asset, int width, int height, long taken) {
+            this(source, id, url, asset, width, height, taken, Double.NaN, Double.NaN);
+        }
+
+        Photo(Source source, String id, String url, String asset, int width, int height, long taken, double latitude,
+              double longitude) {
             this.source = source;
             this.id = id;
             this.url = url;
@@ -49,6 +59,8 @@ final class Album {
             this.width = width;
             this.height = height;
             this.taken = taken;
+            this.latitude = latitude;
+            this.longitude = longitude;
         }
     }
 

@@ -61,6 +61,9 @@ public final class GooglePhotosPlugin implements KioskPlugin {
         final int focusY;
         final String background;
         final String date;
+        final boolean location;
+        final int captionX;
+        final boolean captionTop;
         final int maxSize;
         final boolean reduceQuality;
 
@@ -82,12 +85,16 @@ public final class GooglePhotosPlugin implements KioskPlugin {
             background = string(settings.get("backgroundColor"), "#000000");
             Object dates = settings.get("dateCaption");
             date = DATE_MONTH.equals(dates) || DATE_FULL.equals(dates) ? (String) dates : "";
+            location = !Boolean.FALSE.equals(settings.get("showLocation"));
+            String place = string(settings.get("captionPosition"), "Bottom right");
+            captionTop = place.startsWith("Top");
+            captionX = place.endsWith("left") ? 0 : place.endsWith("center") ? 1 : 2;
             maxSize = "1280 px".equals(settings.get("maxSize")) ? 1280 : "2560 px".equals(settings.get("maxSize")) ? 2560 : 1920;
             reduceQuality = REDUCE_QUALITY.equals(settings.get("oversize"));
         }
 
         Slides.Style style() {
-            return new Slides.Style(crossfade, fadeSeconds, zoom, zoomAmount, intervalMs / 1000.0, focusY, background);
+            return new Slides.Style(crossfade, fadeSeconds, zoom, zoomAmount, intervalMs / 1000.0, focusY, background, captionX, captionTop);
         }
 
         /** Settings that change how photos are downloaded, so a prefetched photo can be reused. */
@@ -97,7 +104,7 @@ public final class GooglePhotosPlugin implements KioskPlugin {
 
         private String key() {
             return links + "|" + refreshMs + "|" + matchOrientation + "|" + intervalMs + "|" + shuffle + "|" + fadeSeconds + "|" + zoom + "|"
-                + zoomAmount + "|" + focusY + "|" + background + "|" + date + "|" + sizing();
+                + zoomAmount + "|" + focusY + "|" + background + "|" + date + "|" + location + "|" + captionX + "|" + captionTop + "|" + sizing();
         }
 
         @Override public boolean equals(Object other) { return other instanceof Config && key().equals(((Config) other).key()); }
@@ -121,6 +128,7 @@ public final class GooglePhotosPlugin implements KioskPlugin {
 
     private final Http http;
     private final Sources sources;
+    private final Places places;
     private final Random random = new Random();
 
     // Shared between callbacks and the worker.
@@ -168,6 +176,7 @@ public final class GooglePhotosPlugin implements KioskPlugin {
     GooglePhotosPlugin(Http http, Shrinker shrinker, Native.Decoder decoder) {
         this.http = http;
         this.sources = new Sources(http, shrinker);
+        this.places = new Places(http);
         this.decoder = decoder;
     }
 
@@ -401,6 +410,7 @@ public final class GooglePhotosPlugin implements KioskPlugin {
             }
         }
         if (image == null) throw error != null ? error : new IOException("No photo could be downloaded");
+        locate(photo, c);
         long now = System.currentTimeMillis();
         if (nativeMode) {
             Native.Layer previous = shown == null ? null : layer((Native.Picture) shown, shownAt, c);
@@ -456,10 +466,24 @@ public final class GooglePhotosPlugin implements KioskPlugin {
     }
 
     static String caption(Album.Photo photo, Config c) {
+        String place = c.location && photo.place != null ? photo.place : "";
+        String date = dateCaption(photo, c);
+        if (place.isEmpty()) return date;
+        return date.isEmpty() ? place : place + " \u00b7 " + date;
+    }
+
+    private static String dateCaption(Album.Photo photo, Config c) {
         if (c.date.isEmpty() || photo.taken <= 0) return "";
         Date taken = new Date(photo.taken);
         if (DATE_MONTH.equals(c.date)) return new SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(taken);
         return DateFormat.getDateInstance(DateFormat.LONG, Locale.getDefault()).format(taken);
+    }
+
+    /** Looks up the town the photo was taken in, once per photo. Runs on the worker before the photo shows. */
+    private void locate(Album.Photo photo, Config c) {
+        if (!c.location || photo == null || photo.place != null || !Places.valid(photo.latitude, photo.longitude)) return;
+        // A failed lookup leaves place null, so it is tried again the next time the photo comes up.
+        photo.place = places.name(photo.latitude, photo.longitude, Locale.getDefault().getLanguage());
     }
 
     private void prefetch(Config c) {
@@ -469,6 +493,7 @@ public final class GooglePhotosPlugin implements KioskPlugin {
             prefetched = download(photo, c);
             prefetchedPhoto = photo;
             prefetchedSizing = sizing(c);
+            locate(photo, c);
         } catch (IOException | IllegalArgumentException skipped) {
             // showNext picks another photo if this one is gone.
             clearPrefetch();

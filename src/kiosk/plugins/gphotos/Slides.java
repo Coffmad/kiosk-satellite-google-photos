@@ -76,9 +76,20 @@ final class Slides {
         final int focusY;
         /** #RRGGBB behind photos that do not fill the screen. */
         final String background;
+        /** Caption corner: 0 left, 1 center, 2 right. */
+        final int captionX;
+        /** Caption along the top edge instead of the bottom. */
+        final boolean captionTop;
 
         Style(boolean crossfade, double fadeSeconds, boolean zoom, double zoomAmount, double intervalSeconds,
               int focusY, String background) {
+            this(crossfade, fadeSeconds, zoom, zoomAmount, intervalSeconds, focusY, background, 2, false);
+        }
+
+        Style(boolean crossfade, double fadeSeconds, boolean zoom, double zoomAmount, double intervalSeconds,
+              int focusY, String background, int captionX, boolean captionTop) {
+            this.captionX = Math.max(0, Math.min(2, captionX));
+            this.captionTop = captionTop;
             this.crossfade = crossfade;
             this.fadeSeconds = fadeSeconds;
             this.zoom = zoom;
@@ -115,7 +126,7 @@ final class Slides {
             .append(".photo{object-fit:contain}")
             .append(".fill .photo{object-fit:cover;object-position:50% ").append(style.focusY).append("%}")
             .append(".back{object-fit:cover;filter:blur(36px) brightness(.5);transform:scale(1.2)}")
-            .append(".caption{position:absolute;right:3vmin;bottom:3vmin;color:#fff;font:400 2.6vmin sans-serif;")
+            .append(".caption{position:absolute;").append(captionPlace(style)).append(";color:#fff;font:400 2.6vmin sans-serif;")
             .append("text-shadow:0 0 .4vmin #000,0 0 1.5vmin #000;opacity:.85}")
             .append("#next{opacity:").append(fade ? "0" : "1").append("}")
             .append("#next.in{opacity:1;transition:opacity ").append(style.fadeSeconds).append("s ease-in-out}")
@@ -142,6 +153,12 @@ final class Slides {
         }
         html.append("}());</script></body></html>");
         return html.toString();
+    }
+
+    /** CSS placing the caption 3% of the short side in from the chosen edges. */
+    static String captionPlace(Style style) {
+        String x = style.captionX == 0 ? "left:3vmin" : style.captionX == 1 ? "left:3vmin;right:3vmin;text-align:center" : "right:3vmin";
+        return x + ";" + (style.captionTop ? "top:3vmin" : "bottom:3vmin");
     }
 
     private static void shot(StringBuilder html, String id, Shot shot, double elapsed) {

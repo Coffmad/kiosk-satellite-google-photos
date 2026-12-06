@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: Apache-2.0
+package kiosk.plugins.gphotos;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+/** Location captions: OneDrive GPS parsing, the Nominatim lookup and the caption text. */
+public final class LocationTest {
+    private static int failures;
+
+    private static void check(boolean ok, String what) {
+        System.out.println((ok ? "PASS " : "FAIL ") + what);
+        if (!ok) failures++;
+    }
+
+    /** Answers every request with the same status and body, and records the URLs and headers. */
+    static final class FakeHttp implements Http {
+        final List<String> urls = new CopyOnWriteArrayList<>();
+        final List<Map<String, String>> headers = new CopyOnWriteArrayList<>();
+        int status = 200;
+        String body = "";
+        boolean fail;
+
+        @Override public Response request(String url, String body, String type, Map<String, String> headers, int max) throws IOException {
+            urls.add(url);
+            this.headers.add(new HashMap<>(headers));
+            if (fail) throw new IOException("offline");
+            return new Response(status, url, this.body.getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    public static void main(String[] args) {
+        // Nominatim replies.
+        check("Eindhoven, Nederland".equals(Places.parse(
+            "{\"address\":{\"city\":\"Eindhoven\",\"state\":\"Noord-Brabant\",\"country\":\"Nederland\"}}")), "City and country");
+        check("Giethoorn, Nederland".equals(Places.parse(
+            "{\"address\":{\"village\":\"Giethoorn\",\"county\":\"Steenwijkerland\",\"country\":\"Nederland\"}}")), "Village wins over county");
+        check("".equals(Places.parse("{\"error\":\"Unable to geocode\"}")), "Open sea has no name");
+        check(!Places.valid(Double.NaN, 5) && !Places.valid(0, 0) && !Places.valid(91, 0) && Places.valid(51.44, 5.47), "Coordinate checks");
+
+        // Lookups, caching and rate limit.
+        FakeHttp http = new FakeHttp();
+        http.body = "{\"address\":{\"town\":\"Veldhoven\",\"country\":\"Nederland\"}}";
+        Places places = new Places(http);
+        check("Veldhoven, Nederland".equals(places.name(51.4183, 5.4034, "nl")), "Lookup");
+        check(http.urls.get(0).startsWith("https://nominatim.openstreetmap.org/reverse?") && http.urls.get(0).contains("lat=51.41830")
+            && http.urls.get(0).contains("lon=5.40340"), "Request URL: " + http.urls.get(0));
+        check(http.headers.get(0).get("User-Agent").startsWith("KioskSatellite"), "Identifying User-Agent");
+        check(http.headers.get(0).get("Accept-Language").startsWith("nl"), "Language from the tablet");
+        places.name(51.4171, 5.4012, "nl");
+        check(http.urls.size() == 1, "A photo a few hundred metres away uses the cache");
+        long before = System.currentTimeMillis();
+        places.name(52.37, 4.89, "nl");
+        long waited = System.currentTimeMillis() - before;
+        check(http.urls.size() == 2 && waited >= 1000, "Second lookup waits about a second (" + waited + " ms)");
+
+        FakeHttp down = new FakeHttp();
+        down.fail = true;
+        Places offline = new Places(down);
+        check(offline.name(48.85, 2.35, "en") == null, "Offline lookup returns null so it is retried");
+        down.fail = false;
+        down.status = 429;
+        check(offline.name(48.85, 2.35, "en") == null, "Rate-limited lookup is not cached");
+        down.status = 200;
+        down.body = "{\"address\":{\"city\":\"Paris\",\"country\":\"France\"}}";
+        check("Paris, France".equals(offline.name(48.85, 2.35, "en")), "Retry succeeds later");
+
+        // OneDrive's location facet.
+        Map<String, Object> item = new HashMap<>();
+        Map<String, Object> file = new HashMap<>();
+        file.put("mimeType", "image/jpeg");
+        item.put("file", file);
+        item.put("id", "ABC!s123");
+        Map<String, Object> location = new HashMap<>();
+        location.put("latitude", 51.4416);
+        location.put("longitude", 5.4697);
+        item.put("location", location);
+        Album.Photo photo = OneDrive.photo(item, "DRIVE1");
+        check(photo != null && photo.latitude == 51.4416 && photo.longitude == 5.4697, "OneDrive GPS is read");
+        item.remove("location");
+        Album.Photo bare = OneDrive.photo(item, "DRIVE1");
+        check(bare != null && Double.isNaN(bare.latitude), "No GPS gives NaN");
+
+        // Captions.
+        Map<String, Object> settings = new HashMap<>();
+        GooglePhotosPlugin.Config on = new GooglePhotosPlugin.Config(settings);
+        photo.place = "Eindhoven, Nederland";
+        check("Eindhoven, Nederland".equals(GooglePhotosPlugin.caption(photo, on)), "Location caption on by default");
+        settings.put("dateCaption", "Month and year");
+        Album.Photo dated = new Album.Photo(Album.Source.ONEDRIVE, "x", "u", "", 4, 3, 981158400000L, 51.44, 5.47);
+        dated.place = "Eindhoven, Nederland";
+        String both = GooglePhotosPlugin.caption(dated, new GooglePhotosPlugin.Config(settings));
+        check(both.startsWith("Eindhoven, Nederland · ") && both.contains("2001"), "Place and date: " + both);
+        settings.put("showLocation", false);
+        check(!GooglePhotosPlugin.caption(dated, new GooglePhotosPlugin.Config(settings)).contains("Eindhoven"), "Location can be turned off");
+        check(!on.equals(new GooglePhotosPlugin.Config(settings)), "Changing the setting redraws");
+
+        // Caption position.
+        Map<String, Object> pos = new HashMap<>();
+        Slides.Style corner = new GooglePhotosPlugin.Config(pos).style();
+        check(corner.captionX == 2 && !corner.captionTop, "Bottom right by default");
+        check("right:3vmin;bottom:3vmin".equals(Slides.captionPlace(corner)), "Default CSS unchanged");
+        pos.put("captionPosition", "Top left");
+        Slides.Style topLeft = new GooglePhotosPlugin.Config(pos).style();
+        check(topLeft.captionX == 0 && topLeft.captionTop && "left:3vmin;top:3vmin".equals(Slides.captionPlace(topLeft)), "Top left");
+        pos.put("captionPosition", "Bottom center");
+        Slides.Style center = new GooglePhotosPlugin.Config(pos).style();
+        check(center.captionX == 1 && !center.captionTop && Slides.captionPlace(center).contains("text-align:center"), "Bottom center");
+        check(!new GooglePhotosPlugin.Config(pos).equals(new GooglePhotosPlugin.Config(new HashMap<>())), "Moving the caption redraws");
+
+        if (failures > 0) {
+            System.out.println(failures + " failed");
+            System.exit(1);
+        }
+        System.out.println("All location tests passed");
+    }
+}

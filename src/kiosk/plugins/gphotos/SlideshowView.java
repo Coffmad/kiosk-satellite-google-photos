@@ -153,7 +153,7 @@ final class SlideshowView extends View implements Native.Display {
         photoPaint.setAlpha(alpha);
         canvas.drawBitmap(picture.bitmap, null, rect, photoPaint);
         canvas.restore();
-        if (!layer.caption.isEmpty()) drawCaption(canvas, layer.caption, alpha, width, height);
+        if (!layer.caption.isEmpty()) drawCaption(canvas, layer.caption, style, alpha, width, height);
     }
 
     /** The photo scaled to cover the screen, cropped around focusY: 0 keeps the top, 50 the middle. */
@@ -172,14 +172,17 @@ final class SlideshowView extends View implements Native.Display {
         rect.set(left, top, left + w, top + h);
     }
 
-    /** Bottom right, like the HTML renderer: 2.6% of the short side, 3% in from the edges, with a soft shadow. */
-    private void drawCaption(Canvas canvas, String caption, int alpha, int width, int height) {
+    /** In the chosen corner, like the HTML renderer: 2.6% of the short side, 3% in from the edges, with a soft shadow. */
+    private void drawCaption(Canvas canvas, String caption, Slides.Style style, int alpha, int width, int height) {
         float unit = Math.min(width, height) / 100f;
         captionPaint.setTextSize(2.6f * unit);
         captionPaint.setShadowLayer(1.5f * unit, 0, 0, Color.BLACK);
         captionPaint.setAlpha((int) (alpha * 0.85f));
         float textWidth = captionPaint.measureText(caption);
-        canvas.drawText(caption, width - 3 * unit - textWidth, height - 3 * unit - captionPaint.descent(), captionPaint);
+        float x = style.captionX == 0 ? 3 * unit : style.captionX == 1 ? (width - textWidth) / 2 : width - 3 * unit - textWidth;
+        // ascent() is negative, so the top caption's letters start 3% below the edge.
+        float y = style.captionTop ? 3 * unit - captionPaint.ascent() : height - 3 * unit - captionPaint.descent();
+        canvas.drawText(caption, x, y, captionPaint);
     }
 
     private void drawMessage(Canvas canvas, Native.Scene message, int width, int height) {
