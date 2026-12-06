@@ -194,7 +194,7 @@
       "type": "boolean",
       "title": "Show where the photo was taken",
       "default": true,
-      "group": "Display",
+      "group": "Caption",
       "description": "Shows the nearest town and country, such as \"Eindhoven, Netherlands\", in the bottom right corner. Needs GPS data in the photo, which OneDrive albums provide. Town names come from OpenStreetMap (nominatim.openstreetmap.org); only the coordinates are sent."
     },
     {
@@ -210,8 +210,72 @@
         "Top center",
         "Top left"
       ],
-      "group": "Display",
+      "group": "Caption",
       "description": "Where the location and date caption shows. Pick a corner your screensaver clock and widgets don't use."
+    },
+    {
+      "key": "captionFontFamily",
+      "type": "select",
+      "title": "Font family",
+      "default": "Rubik",
+      "options": [
+        "Rubik",
+        "Nunito",
+        "Inter",
+        "Oswald",
+        "Roboto Slab",
+        "System",
+        "Serif",
+        "Condensed",
+        "Monospace",
+        "Casual",
+        "Cursive",
+        "LCD"
+      ],
+      "group": "Caption",
+      "description": "The same choices as Kiosk Satellite's clock and widgets: Rubik (the app font), Nunito (rounded), Inter (clean grotesque), Oswald (tall condensed), Roboto Slab (slab serif), the Android system families, or LCD (segmented display). Nunito, Inter, Oswald, Roboto Slab and LCD need Kiosk Satellite 2026.10.35 or later, and older versions use a similar built-in font."
+    },
+    {
+      "key": "captionFontWeight",
+      "type": "select",
+      "title": "Font weight",
+      "default": "Default",
+      "options": [
+        "Default",
+        "Light",
+        "Regular",
+        "Medium",
+        "Bold",
+        "Black"
+      ],
+      "group": "Caption",
+      "description": "Default is Regular. The LCD font has one fixed weight."
+    },
+    {
+      "key": "captionSize",
+      "type": "number",
+      "title": "Caption size",
+      "default": 100,
+      "min": 50,
+      "max": 300,
+      "step": 10,
+      "unit": "%",
+      "group": "Caption"
+    },
+    {
+      "key": "captionColor",
+      "type": "color",
+      "title": "Caption color",
+      "default": "#FFFFFF",
+      "group": "Caption"
+    },
+    {
+      "key": "captionShadow",
+      "type": "boolean",
+      "title": "Text drop shadow",
+      "default": true,
+      "group": "Caption",
+      "description": "A soft shadow under the caption, so it stays readable on bright photos."
     },
     {
       "key": "maxSize",
@@ -261,6 +325,9 @@
     },
     {
       "title": "Display"
+    },
+    {
+      "title": "Caption"
     }
   ]
 }

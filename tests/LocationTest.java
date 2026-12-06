@@ -112,6 +112,33 @@ public final class LocationTest {
         check(center.captionX == 1 && !center.captionTop && Slides.captionPlace(center).contains("text-align:center"), "Bottom center");
         check(!new GooglePhotosPlugin.Config(pos).equals(new GooglePhotosPlugin.Config(new HashMap<>())), "Moving the caption redraws");
 
+        // Caption font, with Kiosk Satellite's font choices.
+        Slides.Font plain = new GooglePhotosPlugin.Config(new HashMap<>()).style().font;
+        check("Rubik".equals(plain.family) && plain.weight == 400 && plain.scale == 1 && plain.shadow && "#FFFFFF".equals(plain.color),
+            "Default font is Rubik, regular, white, with a shadow");
+        Map<String, Object> look = new HashMap<>();
+        look.put("captionFontFamily", "Roboto Slab");
+        look.put("captionFontWeight", "Bold");
+        look.put("captionSize", 150);
+        look.put("captionColor", "#FFCC00");
+        look.put("captionShadow", false);
+        Slides.Font slab = new GooglePhotosPlugin.Config(look).style().font;
+        check("Roboto Slab".equals(slab.family) && slab.weight == 700 && slab.scale == 1.5 && !slab.shadow && slab.argb() == 0xFFFFCC00,
+            "Font settings are read");
+        check("fonts/robotoslab.ttf".equals(Slides.Font.asset("Roboto Slab")) && Slides.Font.asset("Rubik").isEmpty()
+            && Slides.Font.asset("Serif").isEmpty(), "Bundled font files");
+        check("serif".equals(new Slides.Font("Serif", 400, 1, "#FFFFFF", true, "").systemFamily()), "System families");
+        String css = slab.css();
+        check(css.contains("font:700 3.90vmin 'Roboto Slab',serif") && css.contains("color:#FFCC00") && css.contains("text-shadow:none"),
+            "Caption CSS: " + css);
+        check(new Slides.Font("Comic Sans", 400, 9, "red", true, "").family.equals("Rubik"), "Unknown family and color fall back");
+        check(!new GooglePhotosPlugin.Config(look).equals(new GooglePhotosPlugin.Config(new HashMap<>())), "Changing the font redraws");
+        look.put("captionFontFamily", "LCD");
+        check(new GooglePhotosPlugin.Config(look).style().font.css().contains("font:400 "), "LCD keeps its single weight");
+        String page = Slides.slide(null, 0, new Slides.Shot(new Slides.Image(new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 0}, dated, 0, 0), Slides.Fit.FILL, "x"),
+            new GooglePhotosPlugin.Config(look).style());
+        check(page.contains(".caption{position:absolute;right:3vmin;bottom:3vmin;color:#FFCC00"), "HTML renderer uses the font");
+
         if (failures > 0) {
             System.out.println(failures + " failed");
             System.exit(1);
