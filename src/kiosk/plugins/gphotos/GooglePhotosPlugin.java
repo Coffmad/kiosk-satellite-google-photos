@@ -41,6 +41,8 @@ public final class GooglePhotosPlugin implements KioskPlugin {
     static final String REDUCE_QUALITY = "Reduce quality (keep resolution)";
     static final String DATE_MONTH = "Month and year";
     static final String DATE_FULL = "Full date";
+    static final String ORDER_ALBUM = "Album order";
+    static final String ORDER_MONTH = "Shuffle, weighted to this month";
 
     /** The validated settings that matter to the worker. */
     static final class Config {
@@ -50,6 +52,8 @@ public final class GooglePhotosPlugin implements KioskPlugin {
         final boolean matchOrientation;
         final long intervalMs;
         final boolean shuffle;
+        /** How much more likely a photo taken in the current month is to come next, or 1 for a plain shuffle. */
+        final double monthWeight;
         final boolean crossfade;
         final double fadeSeconds;
         final boolean zoom;
@@ -69,7 +73,9 @@ public final class GooglePhotosPlugin implements KioskPlugin {
             refreshMs = Math.round(number(settings.get("refreshHours"), 6, 1, 168) * 60 * MINUTE);
             matchOrientation = Boolean.TRUE.equals(settings.get("matchOrientation"));
             intervalMs = Math.round(number(settings.get("interval"), 30, 5, 3600) * 1000);
-            shuffle = !"Album order".equals(settings.get("order"));
+            Object order = settings.get("order");
+            shuffle = !ORDER_ALBUM.equals(order);
+            monthWeight = ORDER_MONTH.equals(order) ? number(settings.get("monthWeight"), 5, 1, 50) : 1;
             crossfade = !"Cut".equals(settings.get("transition"));
             fadeSeconds = number(settings.get("fadeSeconds"), 1.5, 0.5, 10);
             zoom = Boolean.TRUE.equals(settings.get("zoom"));
@@ -96,7 +102,7 @@ public final class GooglePhotosPlugin implements KioskPlugin {
         }
 
         private String key() {
-            return links + "|" + refreshMs + "|" + matchOrientation + "|" + intervalMs + "|" + shuffle + "|" + fadeSeconds + "|" + zoom + "|"
+            return links + "|" + refreshMs + "|" + matchOrientation + "|" + intervalMs + "|" + shuffle + "|" + monthWeight + "|" + fadeSeconds + "|" + zoom + "|"
                 + zoomAmount + "|" + focusY + "|" + background + "|" + date + "|" + sizing();
         }
 
@@ -143,6 +149,8 @@ public final class GooglePhotosPlugin implements KioskPlugin {
     private long loadedAt;
     private List<Album.Photo> photos = Collections.emptyList();
     private final List<Integer> bag = new ArrayList<>();
+    /** What the bag was shuffled for: the weight and month. A change empties it so the next round fits. */
+    private String bagFor;
     private int position = -1;
     private String lastPhotoId;
     private Slides.Frame shown;
@@ -488,13 +496,19 @@ public final class GooglePhotosPlugin implements KioskPlugin {
             }
             return photos.get(position);
         }
+        int month = MonthShuffle.month(now());
+        String shuffledFor = c.monthWeight == 1 ? "plain" : c.monthWeight + "@" + month;
+        // Switching to or from the weighted shuffle, or a new month starting, reshuffles straight away.
+        if (!shuffledFor.equals(bagFor)) bag.clear();
+        bagFor = shuffledFor;
         while (true) {
             if (bag.isEmpty()) {
                 for (int i = 0; i < photos.size(); i++) if (suits(photos.get(i), landscape)) bag.add(i);
-                Collections.shuffle(bag, random);
+                if (c.monthWeight == 1) Collections.shuffle(bag, random);
+                else MonthShuffle.shuffle(bag, photos, month, c.monthWeight, random);
                 // Avoid showing the same photo twice in a row across rounds.
                 if (bag.size() > 1 && photos.get(bag.get(bag.size() - 1)).id.equals(lastPhotoId)) {
-                    Collections.swap(bag, 0, bag.size() - 1);
+                    Collections.swap(bag, bag.size() - 2, bag.size() - 1);
                 }
             }
             Album.Photo photo = photos.get(bag.remove(bag.size() - 1));
@@ -584,6 +598,9 @@ public final class GooglePhotosPlugin implements KioskPlugin {
         if (screenWidth > 0 && scale > 1) scale = 1;
         return new int[] {(int) Math.round(w * scale), (int) Math.round(h * scale)};
     }
+
+    /** The current time. Tests replace it to pick a month. */
+    long now() { return System.currentTimeMillis(); }
 
     private int indexOf(String id) {
         if (id == null) return -1;

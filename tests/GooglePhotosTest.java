@@ -167,6 +167,7 @@ public final class GooglePhotosTest {
         slideshow();
         oversizedPhotosShrink();
         orientation();
+        monthShuffle();
         emptyLink();
         System.out.println("GooglePhotosTest passed");
     }
@@ -386,6 +387,51 @@ public final class GooglePhotosTest {
         } finally {
             plugin.stop();
         }
+    }
+
+    static void monthShuffle() {
+        // UTC, set in main. 2024-12-15 and 2024-06-15.
+        long december = 1734264000000L, june = 1718452800000L;
+        check(MonthShuffle.month(december) == java.util.Calendar.DECEMBER, "December month");
+        List<Album.Photo> photos = new ArrayList<>();
+        // 10 December photos from several years, 90 June photos, and 10 with no date.
+        for (int i = 0; i < 110; i++) {
+            long taken = i < 10 ? december - i * 365L * 86_400_000L : i < 100 ? june : 0;
+            photos.add(new Album.Photo("p" + i, LH3 + "p" + i, 4000, 3000, taken));
+        }
+        check(MonthShuffle.month(photos.get(9)) == java.util.Calendar.DECEMBER, "December in an earlier year");
+        check(MonthShuffle.month(photos.get(105)) == -1, "No date, no month");
+        java.util.Random random = new java.util.Random(42);
+        double weighted = 0, plain = 0;
+        int rounds = 400;
+        for (int round = 0; round < rounds; round++) {
+            for (double weight : new double[] {5, 1}) {
+                List<Integer> bag = new ArrayList<>();
+                for (int i = 0; i < photos.size(); i++) bag.add(i);
+                MonthShuffle.shuffle(bag, photos, java.util.Calendar.DECEMBER, weight, random);
+                check(new java.util.HashSet<>(bag).size() == photos.size(), "Every photo once per round");
+                // Draw order: the bag is consumed from its end.
+                Collections.reverse(bag);
+                int inFirstTwenty = 0;
+                for (int i = 0; i < 20; i++) if (bag.get(i) < 10) inFirstTwenty++;
+                if (weight == 1) plain += inFirstTwenty; else weighted += inFirstTwenty;
+            }
+        }
+        plain /= rounds;
+        weighted /= rounds;
+        // A plain shuffle puts about 10 * 20 / 110 = 1.8 December photos in the first 20. Weight 5 gives far more.
+        check(plain > 1.2 && plain < 2.5, "Plain shuffle is unweighted: " + plain);
+        check(weighted > 5, "This month's photos come sooner: " + weighted);
+
+        Map<String, Object> settings = settings(SHORT);
+        check(new GooglePhotosPlugin.Config(settings).monthWeight == 1, "Plain shuffle has no weight");
+        settings.put("order", GooglePhotosPlugin.ORDER_MONTH);
+        check(new GooglePhotosPlugin.Config(settings).monthWeight == 5, "Default weight");
+        settings.put("monthWeight", 12);
+        GooglePhotosPlugin.Config weightedConfig = new GooglePhotosPlugin.Config(settings);
+        check(weightedConfig.monthWeight == 12 && weightedConfig.shuffle, "Weighted shuffle setting");
+        settings.put("order", GooglePhotosPlugin.ORDER_ALBUM);
+        check(!new GooglePhotosPlugin.Config(settings).shuffle, "Album order");
     }
 
     static void orientation() throws Exception {
