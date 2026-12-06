@@ -43,6 +43,7 @@ public final class GooglePhotosPlugin implements KioskPlugin {
     static final String DATE_FULL = "Full date";
     static final String ORDER_ALBUM = "Album order";
     static final String ORDER_MONTH = "Shuffle, weighted to this month";
+    static final String PAIR_RANDOM = "Random";
 
     /** The validated settings that matter to the worker. */
     static final class Config {
@@ -69,6 +70,8 @@ public final class GooglePhotosPlugin implements KioskPlugin {
         final boolean reduceQuality;
         /** Show two vertical photos side by side on a landscape screen. Native renderer only. */
         final boolean pairPortraits;
+        /** Pair a vertical photo with the one taken closest in time, rather than the next one in the shuffle. */
+        final boolean pairByDate;
         /** Color of the line between paired photos. */
         final String divider;
 
@@ -95,6 +98,7 @@ public final class GooglePhotosPlugin implements KioskPlugin {
             maxSize = "1280 px".equals(settings.get("maxSize")) ? 1280 : "2560 px".equals(settings.get("maxSize")) ? 2560 : 1920;
             reduceQuality = REDUCE_QUALITY.equals(settings.get("oversize"));
             pairPortraits = !Boolean.FALSE.equals(settings.get("pairPortraits"));
+            pairByDate = !PAIR_RANDOM.equals(settings.get("pairBy"));
             divider = string(settings.get("pairLineColor"), "#FFFFFF");
         }
 
@@ -109,7 +113,7 @@ public final class GooglePhotosPlugin implements KioskPlugin {
 
         private String key() {
             return links + "|" + refreshMs + "|" + matchOrientation + "|" + intervalMs + "|" + shuffle + "|" + monthWeight + "|" + fadeSeconds + "|" + zoom + "|"
-                + zoomAmount + "|" + focusY + "|" + background + "|" + divider + "|" + date + "|" + sizing();
+                + zoomAmount + "|" + focusY + "|" + background + "|" + pairByDate + "|" + divider + "|" + date + "|" + sizing();
         }
 
         @Override public boolean equals(Object other) { return other instanceof Config && key().equals(((Config) other).key()); }
@@ -613,7 +617,7 @@ public final class GooglePhotosPlugin implements KioskPlugin {
             position = next;
             return candidate;
         }
-        int chosen = Pairs.partner(bag, photos, first);
+        int chosen = Pairs.partner(bag, photos, first, c.pairByDate);
         return chosen < 0 ? null : photos.get(bag.remove(chosen));
     }
 

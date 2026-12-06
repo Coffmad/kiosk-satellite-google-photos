@@ -169,6 +169,22 @@
       "description": "Show two vertical photos side by side, preferring ones taken around the same time, instead of one photo with bars down the sides. Each fills its half unless that would crop more than Crop at most. Needs Kiosk Satellite 2026.10.35 or later."
     },
     {
+      "key": "pairBy",
+      "type": "select",
+      "title": "Choose the second photo",
+      "default": "Closest date",
+      "options": [
+        "Closest date",
+        "Random"
+      ],
+      "group": "Photo fit and cropping",
+      "description": "Closest date pairs a vertical photo with the one taken nearest in time, within a month, so both usually come from the same day or trip. Random takes the next vertical photo in the shuffle.",
+      "visibleWhen": {
+        "key": "pairPortraits",
+        "equals": true
+      }
+    },
+    {
       "key": "pairLineColor",
       "type": "color",
       "title": "Line between paired photos",
