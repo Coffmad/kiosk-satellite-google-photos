@@ -32,7 +32,7 @@ public final class GooglePhotosPlugin implements KioskPlugin {
     private static final String UNKNOWN = "?";
     private static final long MINUTE = 60_000L;
     /** Photos within this share of square suit either screen orientation. */
-    private static final double SQUARE = 0.05;
+    static final double SQUARE = 0.05;
 
     // Setting options, as declared in the manifest.
     static final String FIT_FILL = "Fill screen (crop)";
@@ -67,6 +67,8 @@ public final class GooglePhotosPlugin implements KioskPlugin {
         final String date;
         final int maxSize;
         final boolean reduceQuality;
+        /** Show two vertical photos side by side on a landscape screen. Native renderer only. */
+        final boolean pairPortraits;
 
         Config(Map<String, Object> settings) {
             links = String.join(" ", Album.links(string(settings.get("albumLinks"), "")));
@@ -90,6 +92,7 @@ public final class GooglePhotosPlugin implements KioskPlugin {
             date = DATE_MONTH.equals(dates) || DATE_FULL.equals(dates) ? (String) dates : "";
             maxSize = "1280 px".equals(settings.get("maxSize")) ? 1280 : "2560 px".equals(settings.get("maxSize")) ? 2560 : 1920;
             reduceQuality = REDUCE_QUALITY.equals(settings.get("oversize"));
+            pairPortraits = !Boolean.FALSE.equals(settings.get("pairPortraits"));
         }
 
         Slides.Style style() {
@@ -98,7 +101,7 @@ public final class GooglePhotosPlugin implements KioskPlugin {
 
         /** Settings that change how photos are downloaded, so a prefetched photo can be reused. */
         String sizing() {
-            return horizontalFit + "|" + verticalFit + "|" + cropLimit + "|" + crossfade + "|" + maxSize + "|" + reduceQuality;
+            return horizontalFit + "|" + verticalFit + "|" + cropLimit + "|" + crossfade + "|" + maxSize + "|" + reduceQuality + "|" + pairPortraits;
         }
 
         private String key() {
@@ -222,9 +225,9 @@ public final class GooglePhotosPlugin implements KioskPlugin {
                 int oldWidth = screenWidth, oldHeight = screenHeight;
                 screenWidth = ((Number) width).intValue();
                 screenHeight = ((Number) height).intValue();
-                // The kiosk turned: replace a photo that no longer suits it.
+                // The kiosk turned: replace a photo, or a pair, that no longer suits it.
                 Config c = config;
-                if (c != null && c.matchOrientation && oldWidth > 0 && oldHeight > 0
+                if (c != null && (c.matchOrientation || c.pairPortraits) && oldWidth > 0 && oldHeight > 0
                     && (oldWidth > oldHeight) != (screenWidth > screenHeight)) schedule(0, false);
             }
         });
@@ -335,7 +338,8 @@ public final class GooglePhotosPlugin implements KioskPlugin {
             if (changed) load(c);
             else if (System.currentTimeMillis() - loadedAt > c.refreshMs) refresh(c);
             // A different album, or a photo that no longer suits the screen, is replaced right away.
-            if (advance || changed || shown == null || !suits(shown.photo(), wanted(c))) showNext(c);
+            if (advance || changed || shown == null || !suits(shown.photo(), wanted(c))
+                || shown instanceof Native.Pair && !pairing(c)) showNext(c);
             else redraw(c);
             failures = 0;
         } catch (IOException | RuntimeException error) {
@@ -403,7 +407,7 @@ public final class GooglePhotosPlugin implements KioskPlugin {
         for (int attempt = 0; image == null && attempt < 4; attempt++) {
             photo = pick(c);
             try {
-                image = download(photo, c);
+                image = slide(photo, c);
             } catch (IOException | IllegalArgumentException failed) {
                 error = failed instanceof IOException ? (IOException) failed : new IOException(failed.getMessage(), failed);
             }
@@ -411,8 +415,8 @@ public final class GooglePhotosPlugin implements KioskPlugin {
         if (image == null) throw error != null ? error : new IOException("No photo could be downloaded");
         long now = System.currentTimeMillis();
         if (nativeMode) {
-            Native.Layer previous = shown == null ? null : layer((Native.Picture) shown, shownAt, c);
-            screen.show(Native.Scene.photo(previous, layer((Native.Picture) image, now, c), now, c.style()));
+            Native.Layer previous = shown == null ? null : layer(shown, shownAt, c);
+            screen.show(Native.Scene.photo(previous, layer(image, now, c), now, c.style()));
         } else {
             publish(Slides.slide(shown == null ? null : shot((Slides.Image) shown, c), (now - shownAt) / 1000.0,
                 shot((Slides.Image) image, c), c.style()));
@@ -428,7 +432,7 @@ public final class GooglePhotosPlugin implements KioskPlugin {
     private void redraw(Config c) {
         if (nativeMode) {
             // The photo keeps its zoom progress. Only the display settings change.
-            screen.show(Native.Scene.photo(null, layer((Native.Picture) shown, shownAt, c), shownAt, c.style()));
+            screen.show(Native.Scene.photo(null, layer(shown, shownAt, c), shownAt, c.style()));
         } else {
             publish(Slides.slide(null, (System.currentTimeMillis() - shownAt) / 1000.0, shot((Slides.Image) shown, c), c.style()));
         }
@@ -438,7 +442,13 @@ public final class GooglePhotosPlugin implements KioskPlugin {
         return new Slides.Shot(image, fitFor(image.photo, c), caption(image.photo, c));
     }
 
-    private Native.Layer layer(Native.Picture picture, long start, Config c) {
+    private Native.Layer layer(Slides.Frame frame, long start, Config c) {
+        if (frame instanceof Native.Pair) {
+            Native.Pair pair = (Native.Pair) frame;
+            return new Native.Layer(pair.left, halfFit(pair.left.photo, c), caption(pair.left.photo, c),
+                pair.right, halfFit(pair.right.photo, c), caption(pair.right.photo, c), start);
+        }
+        Native.Picture picture = (Native.Picture) frame;
         return new Native.Layer(picture, fitFor(picture.photo, c), caption(picture.photo, c), start);
     }
 
@@ -457,10 +467,22 @@ public final class GooglePhotosPlugin implements KioskPlugin {
         Slides.Fit fit = vertical ? c.verticalFit : c.horizontalFit;
         if (fit != Slides.Fit.FILL || photo.width <= 0 || photo.height <= 0) return fit;
         int[] screen = box(c.maxSize);
-        double photoAspect = (double) photo.width / photo.height, screenAspect = (double) screen[0] / screen[1];
-        double cropped = 1 - Math.min(photoAspect / screenAspect, screenAspect / photoAspect);
-        // A small tolerance keeps a 30% limit from rejecting a photo that crops 30.0001%.
-        return cropped <= c.cropLimit + 1e-6 ? Slides.Fit.FILL : Slides.Fit.BLUR;
+        return cropped(photo, screen) <= c.cropLimit + 1e-6 ? Slides.Fit.FILL : Slides.Fit.BLUR;
+    }
+
+    /**
+     * The fit for one half of a pair. Each half fills its side like Google's displays, unless that would crop more
+     * than the crop limit. Then the whole photo shows on the vertical photos' background, blurred unless set to plain.
+     */
+    Slides.Fit halfFit(Album.Photo photo, Config c) {
+        if (photo.width <= 0 || photo.height <= 0 || cropped(photo, halfBox(c)) <= c.cropLimit + 1e-6) return Slides.Fit.FILL;
+        return c.verticalFit == Slides.Fit.PLAIN ? Slides.Fit.PLAIN : Slides.Fit.BLUR;
+    }
+
+    /** The share of a photo that filling the box would crop away, 0 to 1. A small tolerance is added by callers. */
+    private static double cropped(Album.Photo photo, int[] box) {
+        double photoAspect = (double) photo.width / photo.height, boxAspect = (double) box[0] / box[1];
+        return 1 - Math.min(photoAspect / boxAspect, boxAspect / photoAspect);
     }
 
     static String caption(Album.Photo photo, Config c) {
@@ -474,7 +496,7 @@ public final class GooglePhotosPlugin implements KioskPlugin {
         if (photos.size() < 2 || stopped) return;
         Album.Photo photo = pick(c);
         try {
-            prefetched = download(photo, c);
+            prefetched = slide(photo, c);
             prefetchedPhoto = photo;
             prefetchedSizing = sizing(c);
         } catch (IOException | IllegalArgumentException skipped) {
@@ -515,6 +537,59 @@ public final class GooglePhotosPlugin implements KioskPlugin {
             // Photos left in the bag from before the screen turned are skipped. wanted() keeps the refill nonempty.
             if (suits(photo, landscape)) return photo;
         }
+    }
+
+    /** Whether vertical photos are paired: the setting is on, the screen is landscape and the native renderer draws. */
+    boolean pairing(Config c) {
+        int w = screenWidth, h = screenHeight;
+        return nativeMode && c.pairPortraits && h > 0 && w > h;
+    }
+
+    /**
+     * A second vertical photo to show beside the first, taken from the shuffle bag or the next one in album order, so
+     * it counts as shown. Null when pairing is off, the first photo is not vertical or no vertical photo is left.
+     */
+    private Album.Photo partner(Config c, Album.Photo first) {
+        if (!pairing(c) || !Pairs.portrait(first) || photos.size() < 2) return null;
+        if (!c.shuffle) {
+            int next = (position + 1) % photos.size();
+            Album.Photo candidate = photos.get(next);
+            if (!Pairs.portrait(candidate) || candidate.id.equals(first.id)) return null;
+            position = next;
+            return candidate;
+        }
+        int chosen = Pairs.partner(bag, photos, first);
+        return chosen < 0 ? null : photos.get(bag.remove(chosen));
+    }
+
+    /**
+     * The next slide for a photo: a pair of half-screen pictures when a partner is found, otherwise the photo alone.
+     * The earlier photo goes on the left. If the partner fails to download, the first photo shows alone.
+     */
+    private Slides.Frame slide(Album.Photo first, Config c) throws IOException {
+        Album.Photo second = partner(c, first);
+        if (second != null) {
+            Album.Photo left = first, right = second;
+            if (left.taken > 0 && right.taken > 0 && right.taken < left.taken) { left = second; right = first; }
+            int[] half = halfBox(c);
+            Slides.Frame leftImage = null;
+            try {
+                leftImage = download(left, c, half, halfFit(left, c));
+                Slides.Frame rightImage = download(right, c, half, halfFit(right, c));
+                return new Native.Pair((Native.Picture) leftImage, (Native.Picture) rightImage);
+            } catch (IOException | IllegalArgumentException failed) {
+                // Whichever photo still downloads shows alone, sized for the whole screen.
+                if (leftImage == null) first = right;
+                else first = left;
+            }
+        }
+        return download(first, c);
+    }
+
+    /** The download box for one half of a pair. */
+    private int[] halfBox(Config c) {
+        int[] box = box(c.maxSize);
+        return new int[] {Math.max(1, box[0] / 2), box[1]};
     }
 
     /**
@@ -559,9 +634,13 @@ public final class GooglePhotosPlugin implements KioskPlugin {
      * smaller, or at lower quality when the user chose that. iCloud photos are shrunk on the device instead.
      */
     private Slides.Frame download(Album.Photo photo, Config c) throws IOException {
-        int[] box = box(c.maxSize);
+        return download(photo, c, box(c.maxSize), fitFor(photo, c));
+    }
+
+    /** Downloads a photo to fill or fit the box, which is the screen or one half of it. */
+    private Slides.Frame download(Album.Photo photo, Config c, int[] box, Slides.Fit fit) throws IOException {
         int width = box[0], height = box[1];
-        if (fitFor(photo, c) == Slides.Fit.FILL && photo.width > 0 && photo.height > 0) {
+        if (fit == Slides.Fit.FILL && photo.width > 0 && photo.height > 0) {
             // Cover the box: the short side fills the screen and the rest is cropped.
             double scale = Math.min(1, Math.max((double) width / photo.width, (double) height / photo.height));
             width = (int) Math.ceil(photo.width * scale);

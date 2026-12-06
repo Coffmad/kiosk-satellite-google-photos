@@ -168,6 +168,7 @@ public final class GooglePhotosTest {
         oversizedPhotosShrink();
         orientation();
         monthShuffle();
+        pairs();
         emptyLink();
         System.out.println("GooglePhotosTest passed");
     }
@@ -432,6 +433,37 @@ public final class GooglePhotosTest {
         check(weightedConfig.monthWeight == 12 && weightedConfig.shuffle, "Weighted shuffle setting");
         settings.put("order", GooglePhotosPlugin.ORDER_ALBUM);
         check(!new GooglePhotosPlugin.Config(settings).shuffle, "Album order");
+    }
+
+    static void pairs() {
+        long day = 86_400_000L, t = 1_700_000_000_000L;
+        Album.Photo first = new Album.Photo("first", LH3 + "first", 3000, 4000, t);
+        Album.Photo landscape = new Album.Photo("wide", LH3 + "wide", 4000, 3000, t);
+        Album.Photo square = new Album.Photo("square", LH3 + "square", 3000, 3050, t);
+        Album.Photo unknown = new Album.Photo("unknown", LH3 + "unknown", 0, 0, t);
+        Album.Photo sameWeek = new Album.Photo("week", LH3 + "week", 3000, 4000, t + 3 * day);
+        Album.Photo nextYear = new Album.Photo("year", LH3 + "year", 3000, 4000, t + 365 * day);
+        Album.Photo undated = new Album.Photo("undated", LH3 + "undated", 1080, 1920, 0);
+        check(Pairs.portrait(first) && Pairs.portrait(undated), "Vertical photos");
+        check(!Pairs.portrait(landscape) && !Pairs.portrait(square) && !Pairs.portrait(unknown), "Not vertical");
+
+        List<Album.Photo> photos = Arrays.asList(first, landscape, square, unknown, sameWeek, nextYear, undated);
+        // The bag is drawn from its end: undated (6) comes next, then nextYear (5), then sameWeek (4).
+        List<Integer> bag = new ArrayList<>(Arrays.asList(1, 2, 3, 4, 5, 6));
+        check(Pairs.partner(bag, photos, first) == 3, "Closest date within a month wins over shuffle order");
+        bag = new ArrayList<>(Arrays.asList(1, 2, 5, 6));
+        check(Pairs.partner(bag, photos, first) == 3, "Nothing close: the next vertical photo in the shuffle");
+        bag = new ArrayList<>(Arrays.asList(5, 1, 2));
+        check(Pairs.partner(bag, photos, first) == 0, "Skips photos that are not vertical");
+        check(Pairs.partner(new ArrayList<>(Arrays.asList(1, 2, 3)), photos, first) == -1, "No vertical photo left");
+        check(Pairs.partner(new ArrayList<>(Arrays.asList(0)), photos, first) == -1, "Never pairs a photo with itself");
+        bag = new ArrayList<>(Arrays.asList(4, 5));
+        check(Pairs.partner(bag, photos, undated) == 1, "An undated photo takes the next vertical photo");
+
+        Map<String, Object> settings = settings(SHORT);
+        check(new GooglePhotosPlugin.Config(settings).pairPortraits, "Pairing on by default");
+        settings.put("pairPortraits", false);
+        check(!new GooglePhotosPlugin.Config(settings).pairPortraits, "Pairing off");
     }
 
     static void orientation() throws Exception {

@@ -38,17 +38,43 @@ final class Native {
         @Override public Album.Photo photo() { return photo; }
     }
 
-    /** One photo as it appears on screen. Start is when it first showed, which drives its slow zoom. */
+    /** Two vertical photos shown side by side on a landscape screen, each decoded for half of it. */
+    static final class Pair implements Slides.Frame {
+        final Picture left;
+        final Picture right;
+
+        Pair(Picture left, Picture right) {
+            this.left = left;
+            this.right = right;
+        }
+
+        @Override public Album.Photo photo() { return left.photo; }
+    }
+
+    /**
+     * One slide as it appears on screen: a photo, or two side by side when partner is set, each with its own fit and
+     * caption. Start is when it first showed, which drives its slow zoom.
+     */
     static final class Layer {
         final Picture picture;
         final Slides.Fit fit;
         final String caption;
+        final Picture partner;
+        final Slides.Fit partnerFit;
+        final String partnerCaption;
         final long start;
 
         Layer(Picture picture, Slides.Fit fit, String caption, long start) {
+            this(picture, fit, caption, null, null, null, start);
+        }
+
+        Layer(Picture picture, Slides.Fit fit, String caption, Picture partner, Slides.Fit partnerFit, String partnerCaption, long start) {
             this.picture = picture;
             this.fit = fit;
             this.caption = caption == null ? "" : caption;
+            this.partner = partner;
+            this.partnerFit = partnerFit;
+            this.partnerCaption = partnerCaption == null ? "" : partnerCaption;
             this.start = start;
         }
     }

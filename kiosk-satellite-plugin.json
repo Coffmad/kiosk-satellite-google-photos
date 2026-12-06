@@ -161,6 +161,14 @@
       "description": "Portrait photos."
     },
     {
+      "key": "pairPortraits",
+      "type": "boolean",
+      "title": "Pair vertical photos on a landscape screen",
+      "default": true,
+      "group": "Photo fit and cropping",
+      "description": "Show two vertical photos side by side, preferring ones taken around the same time, instead of one photo with bars down the sides. Each fills its half unless that would crop more than Crop at most. Needs Kiosk Satellite 2026.10.35 or later."
+    },
+    {
       "key": "cropLimit",
       "type": "number",
       "title": "Crop at most",

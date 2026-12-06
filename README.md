@@ -5,6 +5,7 @@ A [Kiosk Satellite](https://github.com/jxlarrea/kiosk-satellite) plugin that tur
 - Works with albums shared by link. No sign-in, account or API key.
 - Mix albums from different services by pasting more than one link.
 - Shuffle shows every photo once before repeating, optionally favoring photos taken in the current month of past years, or play in album order.
+- Two vertical photos side by side on a landscape screen, paired by when they were taken.
 - Separate fit settings for horizontal and vertical photos: fill the screen, or show the whole photo over a blurred copy of itself or a plain color.
 - A crop limit, so panoramas and portraits are never cropped beyond what you allow, and a choice of which part stays in view.
 - Adjustable time per photo, crossfade duration and optional slow zoom (Ken Burns) effect.
@@ -75,6 +76,7 @@ The plugin subpage shows how many photos were found, or why an album could not b
 | --- | --- |
 | Horizontal photos | **Fill screen (crop)**, **Whole photo, blurred background** or **Whole photo, plain background**. Default Fill screen |
 | Vertical photos | The same choices for portrait photos. Default blurred background |
+| Pair vertical photos on a landscape screen | Shows two vertical photos side by side, each filling its half, instead of one photo with bars down the sides. The partner is the vertical photo taken closest in time, within a month, or else the next one in the shuffle, and the earlier photo goes on the left. A half that would crop more than **Crop at most** shows the whole photo on the vertical photos' background instead. A vertical photo left without a partner shows alone. On by default. Needs Kiosk Satellite 2026.10.35 or later |
 | Crop at most | With Fill screen, a photo that would lose more than this share of its picture shows whole on a blurred background instead. Default 30%, which fills the screen with ordinary 4:3 and 3:2 photos but keeps panoramas whole. 100% always crops |
 | Keep in view when cropping | **Center**, **Upper part** or **Top**. Upper part keeps heads in frame when a tall photo fills a wide screen |
 | Plain background color | Color around photos set to plain background |

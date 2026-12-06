@@ -128,58 +128,78 @@ final class SlideshowView extends View implements Native.Display {
 
     private void drawLayer(Canvas canvas, Native.Layer layer, Slides.Style style, int background, int alpha,
                            long now, int width, int height) {
-        Native.Picture picture = layer.picture;
-        if (picture.bitmap == null || alpha <= 0) return;
-        // Each photo brings its own background, so an incoming photo covers the previous one completely.
+        if (layer.picture.bitmap == null || alpha <= 0) return;
+        // Each slide brings its own background, so an incoming slide covers the previous one completely.
         fillPaint.setColor(background);
         fillPaint.setAlpha(alpha);
         canvas.drawRect(0, 0, width, height, fillPaint);
-        if (layer.fit == Slides.Fit.BLUR && picture.blurred != null) {
-            // The blurred copy covers the screen, enlarged a fifth so its soft edges stay out of view.
-            cover(picture.blurred.getWidth(), picture.blurred.getHeight(), width, height, 50);
+        if (layer.partner == null) {
+            drawPicture(canvas, layer.picture, layer.fit, style, alpha, now, layer.start, 0, 0, width, height);
+            if (!layer.caption.isEmpty()) drawCaption(canvas, layer.caption, alpha, width, width, height);
+            return;
+        }
+        // Two vertical photos, each filling its half, with a thin line of background between them.
+        float gap = Math.max(2f, Math.min(width, height) / 200f);
+        float half = (width - gap) / 2f;
+        drawPicture(canvas, layer.picture, layer.fit, style, alpha, now, layer.start, 0, 0, half, height);
+        drawPicture(canvas, layer.partner, layer.partnerFit, style, alpha, now, layer.start, width - half, 0, half, height);
+        if (!layer.caption.isEmpty()) drawCaption(canvas, layer.caption, alpha, half, width, height);
+        if (!layer.partnerCaption.isEmpty()) drawCaption(canvas, layer.partnerCaption, alpha, width, width, height);
+    }
+
+    /** One picture within the area at left, top of size w x h, clipped to it, with its background and slow zoom. */
+    private void drawPicture(Canvas canvas, Native.Picture picture, Slides.Fit fit, Slides.Style style, int alpha, long now,
+                             long start, float left, float top, float w, float h) {
+        if (picture.bitmap == null) return;
+        canvas.save();
+        canvas.clipRect(left, top, left + w, top + h);
+        if (fit == Slides.Fit.BLUR && picture.blurred != null) {
+            // The blurred copy covers the area, enlarged a fifth so its soft edges stay out of view.
+            cover(picture.blurred.getWidth(), picture.blurred.getHeight(), left, top, w, h, 50);
             canvas.save();
-            canvas.scale(1.2f, 1.2f, width / 2f, height / 2f);
+            canvas.scale(1.2f, 1.2f, left + w / 2f, top + h / 2f);
             blurPaint.setAlpha(alpha);
             canvas.drawBitmap(picture.blurred, null, rect, blurPaint);
             canvas.restore();
         }
-        if (layer.fit == Slides.Fit.FILL) cover(picture.width, picture.height, width, height, style.focusY);
-        else contain(picture.width, picture.height, width, height);
-        canvas.save();
+        if (fit == Slides.Fit.FILL) cover(picture.width, picture.height, left, top, w, h, style.focusY);
+        else contain(picture.width, picture.height, left, top, w, h);
         if (style.zoom) {
-            float scale = (float) (1 + style.zoomAmount * clamp((now - layer.start) / zoomMillis(style)));
-            canvas.scale(scale, scale, width * picture.originX / 100f, height * picture.originY / 100f);
+            float scale = (float) (1 + style.zoomAmount * clamp((now - start) / zoomMillis(style)));
+            canvas.scale(scale, scale, left + w * picture.originX / 100f, top + h * picture.originY / 100f);
         }
         photoPaint.setAlpha(alpha);
         canvas.drawBitmap(picture.bitmap, null, rect, photoPaint);
         canvas.restore();
-        if (!layer.caption.isEmpty()) drawCaption(canvas, layer.caption, alpha, width, height);
     }
 
-    /** The photo scaled to cover the screen, cropped around focusY: 0 keeps the top, 50 the middle. */
-    private void cover(int photoWidth, int photoHeight, int width, int height, int focusY) {
-        float scale = Math.max((float) width / photoWidth, (float) height / photoHeight);
+    /** The photo scaled to cover the area, cropped around focusY: 0 keeps the top, 50 the middle. */
+    private void cover(int photoWidth, int photoHeight, float areaLeft, float areaTop, float width, float height, int focusY) {
+        float scale = Math.max(width / photoWidth, height / photoHeight);
         float w = photoWidth * scale, h = photoHeight * scale;
-        float left = (width - w) / 2, top = (height - h) * focusY / 100f;
+        float left = areaLeft + (width - w) / 2, top = areaTop + (height - h) * focusY / 100f;
         rect.set(left, top, left + w, top + h);
     }
 
-    /** The whole photo, centered. */
-    private void contain(int photoWidth, int photoHeight, int width, int height) {
-        float scale = Math.min((float) width / photoWidth, (float) height / photoHeight);
+    /** The whole photo, centered in the area. */
+    private void contain(int photoWidth, int photoHeight, float areaLeft, float areaTop, float width, float height) {
+        float scale = Math.min(width / photoWidth, height / photoHeight);
         float w = photoWidth * scale, h = photoHeight * scale;
-        float left = (width - w) / 2, top = (height - h) / 2;
+        float left = areaLeft + (width - w) / 2, top = areaTop + (height - h) / 2;
         rect.set(left, top, left + w, top + h);
     }
 
-    /** Bottom right, like the HTML renderer: 2.6% of the short side, 3% in from the edges, with a soft shadow. */
-    private void drawCaption(Canvas canvas, String caption, int alpha, int width, int height) {
+    /**
+     * Bottom right of the area ending at right, like the HTML renderer: 2.6% of the screen's short side, 3% in from the
+     * edges, with a soft shadow.
+     */
+    private void drawCaption(Canvas canvas, String caption, int alpha, float right, int width, int height) {
         float unit = Math.min(width, height) / 100f;
         captionPaint.setTextSize(2.6f * unit);
         captionPaint.setShadowLayer(1.5f * unit, 0, 0, Color.BLACK);
         captionPaint.setAlpha((int) (alpha * 0.85f));
         float textWidth = captionPaint.measureText(caption);
-        canvas.drawText(caption, width - 3 * unit - textWidth, height - 3 * unit - captionPaint.descent(), captionPaint);
+        canvas.drawText(caption, right - 3 * unit - textWidth, height - 3 * unit - captionPaint.descent(), captionPaint);
     }
 
     private void drawMessage(Canvas canvas, Native.Scene message, int width, int height) {
