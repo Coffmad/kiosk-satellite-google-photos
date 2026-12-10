@@ -4,7 +4,8 @@ A [Kiosk Satellite](https://github.com/jxlarrea/kiosk-satellite) plugin that tur
 
 - Works with albums shared by link. No sign-in, account or API key.
 - Mix albums from different services by pasting more than one link.
-- Shuffle shows every photo once before repeating, or play in album order.
+- Shuffle shows every photo once before repeating, optionally favoring photos taken in the current month of past years, or play in album order.
+- Photos in pairs, paired by when they were taken: two vertical photos side by side on a landscape screen, or two horizontal photos one above the other on a portrait screen.
 - Separate fit settings for horizontal and vertical photos: fill the screen, or show the whole photo over a blurred copy of itself or a plain color.
 - A crop limit, so panoramas and portraits are never cropped beyond what you allow, and a choice of which part stays in view.
 - Adjustable time per photo, crossfade duration and optional slow zoom (Ken Burns) effect.
@@ -62,7 +63,8 @@ The plugin subpage shows how many photos were found, or why an album could not b
 | Setting | What it does |
 | --- | --- |
 | Time per photo | 5 seconds to 10 minutes |
-| Order | **Shuffle** shows every photo once before repeating. **Album order** follows the album |
+| Order | **Shuffle** shows every photo once before repeating. **Shuffle, weighted to this month** also shows every photo once per round, but photos taken in the current month of any year tend to come up sooner, so December brings back past Decembers. **Album order** follows the album |
+| This month's weight | With the weighted shuffle, how many times more likely a photo from this month is to come next than any other, 2 to 20. Default 5. Photos with no date taken, such as all Dropbox photos, count as other months. A new round starts when the month changes |
 | Transition | **Crossfade** or **Cut** |
 | Crossfade duration | 0.5 to 5 seconds |
 | Slow zoom | Slowly zooms each photo while it shows. Turn it off if older tablets stutter |
@@ -74,6 +76,9 @@ The plugin subpage shows how many photos were found, or why an album could not b
 | --- | --- |
 | Horizontal photos | **Fill screen (crop)**, **Whole photo, blurred background** or **Whole photo, plain background**. Default Fill screen |
 | Vertical photos | The same choices for portrait photos. Default blurred background |
+| Show photos in pairs | On a landscape screen, shows two vertical photos side by side. On a portrait screen, shows two horizontal photos one above the other. Each fills its half instead of one photo with bars around it. The earlier photo goes on the left, or on top. A half that would crop more than **Crop at most** shows the whole photo on the background chosen for its orientation instead. A photo left without a partner shows alone. On by default. Needs Kiosk Satellite 2026.10.35 or later |
+| Choose the second photo | **Closest date** (default) pairs a photo with the one of the same shape taken nearest in time, within a month, so both usually come from the same day or trip, falling back to the next one in the shuffle. **Random** always takes the next one in the shuffle. In album order the next photo is used either way |
+| Line between paired photos | Color of the thin line between the two photos of a pair. Default white |
 | Crop at most | With Fill screen, a photo that would lose more than this share of its picture shows whole on a blurred background instead. Default 30%, which fills the screen with ordinary 4:3 and 3:2 photos but keeps panoramas whole. 100% always crops |
 | Keep in view when cropping | **Center**, **Upper part** or **Top**. Upper part keeps heads in frame when a tall photo fills a wide screen |
 | Plain background color | Color around photos set to plain background |
@@ -96,7 +101,7 @@ On Kiosk Satellite 2026.10.35 and later, the plugin draws the screensaver native
 
 - **Photo sizes.** Google Photos, OneDrive and Amazon Photos resize each photo for your screen on their servers. Nextcloud, Dropbox and Flickr offer fixed sizes, and the plugin takes the smallest one that covers your screen and shrinks it on the tablet. iCloud only offers full-size photos, which the plugin downloads and shrinks. Synology's largest preview is about 1280 pixels, so Synology photos show at up to that size.
 - **Page size on older Kiosk Satellite versions.** Before 2026.10.35, a screensaver page can be at most 512 KB, and a crossfade page holds two photos, so each photo gets about 250 KB. A highly detailed photo that does not fit is requested again, smaller by default, or at stronger compression and full resolution when **When a photo is too large** is set to reduce quality. **Cut** holds only one photo per page and so allows roughly twice the detail. Updating Kiosk Satellite removes this limit.
-- **Videos.** OneDrive, iCloud, Dropbox, Amazon Photos, Flickr, Nextcloud and Synology videos are skipped. Google Photos does not say which items are videos, so they show as a still frame. RAW camera files are skipped too.
+- **Videos.** OneDrive, iCloud, Dropbox, Amazon Photos, Flickr, Nextcloud and Synology videos are skipped. Google Photos videos are recognized by an undocumented marker in the album data and skipped too, while motion photos still show as photos. RAW camera files are skipped too.
 - **Dates.** Every service except Dropbox reports when a photo was taken, for the date caption.
 - **Unofficial access.** Nextcloud and ownCloud are read through their documented public share interface, and Flickr through its official API. The other services offer no official way to read a shared album without signing in, so the plugin uses the same public pages and web services that each service's own album page uses in a browser. If a service changes them, its albums may stop loading until the plugin is updated. Private and password-protected links cannot be read: Google Photos `photos.google.com/album/...` links, work or school OneDrive, iCloud albums without Public Website, and Nextcloud, ownCloud or Synology shares with a password.
 - **Large albums.** iCloud can take up to half a minute to list a few hundred photos, and a Nextcloud share with many subfolders takes a moment per folder, so the first photo of a big album takes a little longer to appear. Later changes only list the album again every few hours.

@@ -61,10 +61,27 @@
       "default": "Shuffle",
       "options": [
         "Shuffle",
+        "Shuffle, weighted to this month",
         "Album order"
       ],
       "group": "Timing",
-      "description": "Shuffle shows every photo once in random order before any repeats."
+      "description": "Shuffle shows every photo once in random order before any repeats. Weighted to this month does the same, but photos taken in the current month of any year tend to come up sooner."
+    },
+    {
+      "key": "monthWeight",
+      "type": "number",
+      "title": "This month's weight",
+      "default": 5,
+      "min": 2,
+      "max": 20,
+      "step": 1,
+      "unit": "x",
+      "group": "Timing",
+      "description": "How many times more likely a photo from this month is to come next than any other photo. Photos with no date taken count as other months.",
+      "visibleWhen": {
+        "key": "order",
+        "equals": "Shuffle, weighted to this month"
+      }
     },
     {
       "key": "transition",
@@ -142,6 +159,42 @@
       ],
       "group": "Photo fit and cropping",
       "description": "Portrait photos."
+    },
+    {
+      "key": "pairPortraits",
+      "type": "boolean",
+      "title": "Show photos in pairs",
+      "default": true,
+      "group": "Photo fit and cropping",
+      "description": "On a landscape screen, show two vertical photos side by side. On a portrait screen, show two horizontal photos one above the other. Instead of one photo with bars around it. Each fills its half unless that would crop more than Crop at most. Needs Kiosk Satellite 2026.10.35 or later."
+    },
+    {
+      "key": "pairBy",
+      "type": "select",
+      "title": "Choose the second photo",
+      "default": "Closest date",
+      "options": [
+        "Closest date",
+        "Random"
+      ],
+      "group": "Photo fit and cropping",
+      "description": "Closest date pairs a photo with the one of the same shape taken nearest in time, within a month, so both usually come from the same day or trip. Random takes the next one in the shuffle.",
+      "visibleWhen": {
+        "key": "pairPortraits",
+        "equals": true
+      }
+    },
+    {
+      "key": "pairLineColor",
+      "type": "color",
+      "title": "Line between paired photos",
+      "default": "#FFFFFF",
+      "group": "Photo fit and cropping",
+      "description": "Color of the thin line between two photos shown together.",
+      "visibleWhen": {
+        "key": "pairPortraits",
+        "equals": true
+      }
     },
     {
       "key": "cropLimit",

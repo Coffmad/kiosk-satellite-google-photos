@@ -167,6 +167,8 @@ public final class GooglePhotosTest {
         slideshow();
         oversizedPhotosShrink();
         orientation();
+        monthShuffle();
+        pairs();
         emptyLink();
         System.out.println("GooglePhotosTest passed");
     }
@@ -222,6 +224,26 @@ public final class GooglePhotosTest {
         Map<String, Album.Photo> bare = new LinkedHashMap<>();
         Album.collect("[\"AF1QipPhotoBare0000000\",[\"" + LH3 + "bare\",800,600]]", bare);
         check(bare.size() == 1 && bare.values().iterator().next().taken == 0, "Photo without a date");
+        // Videos carry key 76647426 at the end of their item and are skipped. Motion photos (146008172) stay.
+        Map<String, Album.Photo> mixed = new LinkedHashMap<>();
+        String video = "[\"AF1QipVideoOne00000000\",[\"" + LH3 + "video\",1080,1920,null,null,null,null,null,[1]],1608000000000,"
+            + "\"hash\",0,null,null,{\"76647426\":[null,12345,[[\"stream\"]]]}]";
+        String motion = "[\"AF1QipMotionOne0000000\",[\"" + LH3 + "motion\",3000,4000,null,null,null,null,null,[1]],1608000000000,"
+            + "\"hash\",0,null,null,{\"146008172\":[1]}]";
+        String still = "[\"AF1QipStillOne00000000\",[\"" + LH3 + "still\",3000,4000],1608000000000,\"x]\\\"[\",0]";
+        Album.collect("[[" + video + "," + motion + "," + still + "]]", mixed);
+        check(mixed.keySet().equals(new java.util.LinkedHashSet<>(Arrays.asList("AF1QipMotionOne0000000", "AF1QipStillOne00000000"))),
+            "Video skipped, motion and still photos kept: " + mixed.keySet());
+        // A video key in the next item does not mark the one before it.
+        Map<String, Album.Photo> neighbours = new LinkedHashMap<>();
+        Album.collect("[[" + still + "," + video + "]]", neighbours);
+        check(neighbours.keySet().equals(Collections.singleton("AF1QipStillOne00000000")), "Only the video itself is skipped: " + neighbours.keySet());
+        // The key unquoted, as in a script object, also marks a video. The same digits inside a timestamp do not.
+        Map<String, Album.Photo> loose = new LinkedHashMap<>();
+        String unquoted = video.replace("AF1QipVideoOne00000000", "AF1QipVideoTwo00000000").replace("{\"76647426\":", "{76647426:");
+        String timestamp = still.replace("AF1QipStillOne00000000", "AF1QipStillTwo00000000").replace("1608000000000", "1576647426000");
+        Album.collect("[[" + unquoted + "," + timestamp + "]]", loose);
+        check(loose.keySet().equals(Collections.singleton("AF1QipStillTwo00000000")), "Unquoted key and timestamps: " + loose.keySet());
     }
 
     static void fitAndCaptions() {
@@ -386,6 +408,101 @@ public final class GooglePhotosTest {
         } finally {
             plugin.stop();
         }
+    }
+
+    static void monthShuffle() {
+        // UTC, set in main. 2024-12-15 and 2024-06-15.
+        long december = 1734264000000L, june = 1718452800000L;
+        check(MonthShuffle.month(december) == java.util.Calendar.DECEMBER, "December month");
+        List<Album.Photo> photos = new ArrayList<>();
+        // 10 December photos from several years, 90 June photos, and 10 with no date.
+        for (int i = 0; i < 110; i++) {
+            long taken = i < 10 ? december - i * 365L * 86_400_000L : i < 100 ? june : 0;
+            photos.add(new Album.Photo("p" + i, LH3 + "p" + i, 4000, 3000, taken));
+        }
+        check(MonthShuffle.month(photos.get(9)) == java.util.Calendar.DECEMBER, "December in an earlier year");
+        check(MonthShuffle.month(photos.get(105)) == -1, "No date, no month");
+        java.util.Random random = new java.util.Random(42);
+        double weighted = 0, plain = 0;
+        int rounds = 400;
+        for (int round = 0; round < rounds; round++) {
+            for (double weight : new double[] {5, 1}) {
+                List<Integer> bag = new ArrayList<>();
+                for (int i = 0; i < photos.size(); i++) bag.add(i);
+                MonthShuffle.shuffle(bag, photos, java.util.Calendar.DECEMBER, weight, random);
+                check(new java.util.HashSet<>(bag).size() == photos.size(), "Every photo once per round");
+                // Draw order: the bag is consumed from its end.
+                Collections.reverse(bag);
+                int inFirstTwenty = 0;
+                for (int i = 0; i < 20; i++) if (bag.get(i) < 10) inFirstTwenty++;
+                if (weight == 1) plain += inFirstTwenty; else weighted += inFirstTwenty;
+            }
+        }
+        plain /= rounds;
+        weighted /= rounds;
+        // A plain shuffle puts about 10 * 20 / 110 = 1.8 December photos in the first 20. Weight 5 gives far more.
+        check(plain > 1.2 && plain < 2.5, "Plain shuffle is unweighted: " + plain);
+        check(weighted > 5, "This month's photos come sooner: " + weighted);
+
+        Map<String, Object> settings = settings(SHORT);
+        check(new GooglePhotosPlugin.Config(settings).monthWeight == 1, "Plain shuffle has no weight");
+        settings.put("order", GooglePhotosPlugin.ORDER_MONTH);
+        check(new GooglePhotosPlugin.Config(settings).monthWeight == 5, "Default weight");
+        settings.put("monthWeight", 12);
+        GooglePhotosPlugin.Config weightedConfig = new GooglePhotosPlugin.Config(settings);
+        check(weightedConfig.monthWeight == 12 && weightedConfig.shuffle, "Weighted shuffle setting");
+        settings.put("order", GooglePhotosPlugin.ORDER_ALBUM);
+        check(!new GooglePhotosPlugin.Config(settings).shuffle, "Album order");
+    }
+
+    static void pairs() {
+        long day = 86_400_000L, t = 1_700_000_000_000L;
+        Album.Photo first = new Album.Photo("first", LH3 + "first", 3000, 4000, t);
+        Album.Photo landscape = new Album.Photo("wide", LH3 + "wide", 4000, 3000, t);
+        Album.Photo square = new Album.Photo("square", LH3 + "square", 3000, 3050, t);
+        Album.Photo unknown = new Album.Photo("unknown", LH3 + "unknown", 0, 0, t);
+        Album.Photo sameWeek = new Album.Photo("week", LH3 + "week", 3000, 4000, t + 3 * day);
+        Album.Photo nextYear = new Album.Photo("year", LH3 + "year", 3000, 4000, t + 365 * day);
+        Album.Photo undated = new Album.Photo("undated", LH3 + "undated", 1080, 1920, 0);
+        check(Pairs.portrait(first) && Pairs.portrait(undated), "Vertical photos");
+        check(!Pairs.portrait(landscape) && !Pairs.portrait(square) && !Pairs.portrait(unknown), "Not vertical");
+
+        List<Album.Photo> photos = Arrays.asList(first, landscape, square, unknown, sameWeek, nextYear, undated);
+        // The bag is drawn from its end: undated (6) comes next, then nextYear (5), then sameWeek (4).
+        List<Integer> bag = new ArrayList<>(Arrays.asList(1, 2, 3, 4, 5, 6));
+        check(Pairs.partner(bag, photos, first, true, true) == 3, "Closest date within a month wins over shuffle order");
+        bag = new ArrayList<>(Arrays.asList(1, 2, 5, 6));
+        check(Pairs.partner(bag, photos, first, true, true) == 3, "Nothing close: the next vertical photo in the shuffle");
+        bag = new ArrayList<>(Arrays.asList(5, 1, 2));
+        check(Pairs.partner(bag, photos, first, true, true) == 0, "Skips photos that are not vertical");
+        check(Pairs.partner(new ArrayList<>(Arrays.asList(1, 2, 3)), photos, first, true, true) == -1, "No vertical photo left");
+        check(Pairs.partner(new ArrayList<>(Arrays.asList(0)), photos, first, true, true) == -1, "Never pairs a photo with itself");
+        bag = new ArrayList<>(Arrays.asList(4, 5));
+        check(Pairs.partner(bag, photos, undated, true, true) == 1, "An undated photo takes the next vertical photo");
+
+        // Random takes the next vertical photo in the shuffle even when a close one waits further back.
+        bag = new ArrayList<>(Arrays.asList(1, 2, 3, 4, 5, 6));
+        check(Pairs.partner(bag, photos, first, false, true) == 5, "Random: next vertical photo in the shuffle");
+        bag = new ArrayList<>(Arrays.asList(4, 1, 2));
+        check(Pairs.partner(bag, photos, first, false, true) == 0, "Random still skips photos that are not vertical");
+
+        // On a portrait screen horizontal photos pair instead.
+        check(Pairs.landscape(landscape) && !Pairs.landscape(first) && !Pairs.landscape(square) && !Pairs.landscape(unknown), "Horizontal photos");
+        Album.Photo wideSoon = new Album.Photo("wideSoon", LH3 + "wideSoon", 4000, 3000, t + day);
+        Album.Photo wideLater = new Album.Photo("wideLater", LH3 + "wideLater", 1920, 1080, t + 200 * day);
+        List<Album.Photo> wide = Arrays.asList(landscape, wideSoon, wideLater, first, square);
+        bag = new ArrayList<>(Arrays.asList(1, 2, 3, 4));
+        check(Pairs.partner(bag, wide, landscape, true, false) == 0, "Closest horizontal photo, skipping vertical and square ones");
+        check(Pairs.partner(bag, wide, landscape, false, false) == 1, "Random: next horizontal photo");
+        check(Pairs.partner(new ArrayList<>(Arrays.asList(3, 4)), wide, landscape, true, false) == -1, "No horizontal photo left");
+
+        Map<String, Object> settings = settings(SHORT);
+        check(new GooglePhotosPlugin.Config(settings).pairPortraits, "Pairing on by default");
+        check(new GooglePhotosPlugin.Config(settings).pairByDate, "Closest date by default");
+        settings.put("pairBy", GooglePhotosPlugin.PAIR_RANDOM);
+        check(!new GooglePhotosPlugin.Config(settings).pairByDate, "Random pairing");
+        settings.put("pairPortraits", false);
+        check(!new GooglePhotosPlugin.Config(settings).pairPortraits, "Pairing off");
     }
 
     static void orientation() throws Exception {

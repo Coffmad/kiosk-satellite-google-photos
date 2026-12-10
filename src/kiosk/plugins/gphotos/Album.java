@@ -66,6 +66,11 @@ final class Album {
     private static final Pattern CANONICAL = Pattern.compile("<link\\s+rel=\"canonical\"\\s+href=\"([^\"]+)\"");
     private static final Pattern SHARE_PATH = Pattern.compile("/share/([A-Za-z0-9_-]+)");
     private static final Pattern KEY = Pattern.compile("[?&]key=([A-Za-z0-9_-]+)");
+    /**
+     * Google marks a video with this key in the object at the end of its item, holding its length and streams. Motion
+     * photos carry a different key and stay, since their address gives the still photo.
+     */
+    private static final Pattern VIDEO_KEY = Pattern.compile("[{,]\\s*\"?76647426\"?\\s*:");
 
     private final Http http;
 
@@ -186,11 +191,40 @@ final class Album {
             String url = matcher.group(2);
             // Profile pictures live under /a/. Album media is under /pw/ or the older bare path.
             if (url.startsWith("https://lh3.googleusercontent.com/a/") || photos.containsKey(id)) continue;
+            // A video's address only gives a still frame with a play button, so videos are skipped.
+            if (isVideo(text, matcher.start())) continue;
             long taken = matcher.group(5) == null ? 0 : Long.parseLong(matcher.group(5));
             photos.put(id, new Photo(id, url, parse(matcher.group(3)), parse(matcher.group(4)), taken));
             added++;
         }
         return added;
+    }
+
+    /** Whether the item starting with the bracket at start carries Google's video key. */
+    static boolean isVideo(String text, int start) {
+        Matcher key = VIDEO_KEY.matcher(text);
+        key.region(start, itemEnd(text, start));
+        return key.find();
+    }
+
+    /** The index just past the bracket closing the array that opens at start, skipping strings. */
+    static int itemEnd(String text, int start) {
+        int depth = 0;
+        boolean inString = false;
+        for (int i = start; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (inString) {
+                if (c == '\\') i++;
+                else if (c == '"') inString = false;
+            } else if (c == '"') {
+                inString = true;
+            } else if (c == '[' || c == '{') {
+                depth++;
+            } else if (c == ']' || c == '}') {
+                if (--depth == 0) return i + 1;
+            }
+        }
+        return text.length();
     }
 
     /**

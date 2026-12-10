@@ -38,17 +38,55 @@ final class Native {
         @Override public Album.Photo photo() { return photo; }
     }
 
-    /** One photo as it appears on screen. Start is when it first showed, which drives its slow zoom. */
+    /**
+     * Two photos shown together, each decoded for half the screen: vertical photos side by side on a landscape screen,
+     * or horizontal photos stacked on a portrait one. First is the left or top one.
+     */
+    static final class Pair implements Slides.Frame {
+        final Picture first;
+        final Picture second;
+        final boolean stacked;
+
+        Pair(Picture first, Picture second, boolean stacked) {
+            this.first = first;
+            this.second = second;
+            this.stacked = stacked;
+        }
+
+        @Override public Album.Photo photo() { return first.photo; }
+    }
+
+    /**
+     * One slide as it appears on screen: a photo, or two side by side when partner is set, each with its own fit and
+     * caption. Start is when it first showed, which drives its slow zoom.
+     */
     static final class Layer {
         final Picture picture;
         final Slides.Fit fit;
         final String caption;
+        final Picture partner;
+        final Slides.Fit partnerFit;
+        final String partnerCaption;
+        /** Color of the line between a pair, such as #FFFFFF. */
+        final String divider;
+        /** A pair one above the other rather than side by side. */
+        final boolean stacked;
         final long start;
 
         Layer(Picture picture, Slides.Fit fit, String caption, long start) {
+            this(picture, fit, caption, null, null, null, null, false, start);
+        }
+
+        Layer(Picture picture, Slides.Fit fit, String caption, Picture partner, Slides.Fit partnerFit, String partnerCaption,
+              String divider, boolean stacked, long start) {
             this.picture = picture;
             this.fit = fit;
             this.caption = caption == null ? "" : caption;
+            this.partner = partner;
+            this.partnerFit = partnerFit;
+            this.partnerCaption = partnerCaption == null ? "" : partnerCaption;
+            this.divider = divider == null ? "#FFFFFF" : divider;
+            this.stacked = stacked;
             this.start = start;
         }
     }
@@ -96,6 +134,25 @@ final class Native {
     static final class Screen {
         private final List<Display> displays = new CopyOnWriteArrayList<>();
         private volatile Scene scene;
+        private volatile int width;
+        private volatile int height;
+        private volatile Runnable resizeListener;
+
+        /** The slideshow view's size, from the main thread. Tells the listener when it changes. */
+        void resized(int newWidth, int newHeight) {
+            if (newWidth <= 0 || newHeight <= 0 || newWidth == width && newHeight == height) return;
+            width = newWidth;
+            height = newHeight;
+            Runnable listener = resizeListener;
+            if (listener != null) listener.run();
+        }
+
+        /** The view's last laid-out size, or 0 before any view has been laid out. */
+        int width() { return width; }
+
+        int height() { return height; }
+
+        void onResize(Runnable listener) { resizeListener = listener; }
 
         void show(Scene next) {
             scene = next;
