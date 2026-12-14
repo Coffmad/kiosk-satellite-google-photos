@@ -21,12 +21,13 @@ import java.util.regex.Pattern;
  */
 final class Album {
     /** Where a photo comes from, which decides how it is downloaded. */
-    enum Source { GOOGLE, ONEDRIVE, ICLOUD, NEXTCLOUD, DROPBOX, AMAZON, FLICKR, SYNOLOGY }
+    enum Source { GOOGLE, ONEDRIVE, ICLOUD, NEXTCLOUD, DROPBOX, AMAZON, FLICKR, SYNOLOGY, ENTE }
 
     /**
      * One photo. Width and height are the original's, or 0 when unknown. Taken is epoch milliseconds, or 0. The
      * url is the source's own reference: Google's image base, OneDrive's thumbnail address or iCloud's album
-     * address, with asset naming the iCloud file.
+     * address, with asset naming the iCloud file. For Ente the url is the album's access token and the asset holds
+     * the file's decryption key and headers.
      */
     static final class Photo {
         final Source source;
