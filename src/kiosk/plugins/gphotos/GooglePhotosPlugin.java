@@ -41,6 +41,10 @@ public final class GooglePhotosPlugin implements KioskPlugin {
     static final String REDUCE_QUALITY = "Reduce quality (keep resolution)";
     static final String DATE_MONTH = "Month and year";
     static final String DATE_FULL = "Full date";
+    static final String CLOCK_12 = "12 hour";
+    static final String CLOCK_24 = "24 hour";
+    private static final String ENTITY_EVENT = "ks.ha.entity.";
+    private static final java.util.regex.Pattern ENTITY_ID = java.util.regex.Pattern.compile("[a-z0-9_]+\\.[a-z0-9_]+");
 
     /** The validated settings that matter to the worker. */
     static final class Config {
@@ -153,6 +157,15 @@ public final class GooglePhotosPlugin implements KioskPlugin {
     private String lastDocument;
     private int failures;
 
+    // The clock and weather. Callbacks and the worker both touch them, so they are guarded by hudLock.
+    private final Object hudLock = new Object();
+    private int clockFormat;
+    private String unitChoice = Weather.SAME_UNIT;
+    /** The weather entity being followed, or empty, and the latest snapshot of it. */
+    private String followed = "";
+    private Map<String, Object> weatherState;
+    private volatile String hudNote = "";
+
     private final Native.Decoder decoder;
     /** The native screensaver's scenes. Used only when Kiosk Satellite accepted the native renderer. */
     private final Native.Screen screen = new Native.Screen();
@@ -224,6 +237,8 @@ public final class GooglePhotosPlugin implements KioskPlugin {
 
     @Override
     public void configure(Map<String, Object> settings) {
+        // The clock and weather change without loading photos again.
+        applyHud(settings);
         Config next = new Config(settings);
         if (next.equals(config)) return;
         config = next;
@@ -255,6 +270,8 @@ public final class GooglePhotosPlugin implements KioskPlugin {
             Object shown = payload.get("view");
             view = shown instanceof String ? (String) shown : null;
             update();
+        } else if (event.startsWith(ENTITY_EVENT)) {
+            entityChanged(event.substring(ENTITY_EVENT.length()), payload);
         } else if ("ks.screen.state".equals(event)) {
             boolean on = !Boolean.FALSE.equals(payload.get("on"));
             if (on == screenOn) return;
@@ -262,6 +279,53 @@ public final class GooglePhotosPlugin implements KioskPlugin {
             if (!on) cancel();
             else if (active) schedule(0, true);
         }
+    }
+
+    /** Reads the clock and weather settings, follows the chosen Home Assistant weather entity and draws the result. */
+    private void applyHud(Map<String, Object> settings) {
+        synchronized (hudLock) {
+            Object format = settings.get("clock");
+            clockFormat = CLOCK_12.equals(format) ? 12 : CLOCK_24.equals(format) ? 24 : 0;
+            String next = entityId(settings.get("weatherEntity"));
+            unitChoice = settings.get("temperatureUnit") instanceof String ? (String) settings.get("temperatureUnit") : Weather.SAME_UNIT;
+            PluginHost h = host;
+            if (!next.equals(followed)) {
+                try {
+                    if (h != null && !followed.isEmpty()) h.unsubscribe("ha.entity." + followed);
+                } catch (RuntimeException unavailable) {
+                    // The host forgets subscriptions itself.
+                }
+                followed = "";
+                weatherState = null;
+                try {
+                    if (h != null && !next.isEmpty()) h.subscribe("ha.entity." + next);
+                    followed = next;
+                } catch (RuntimeException unavailable) {
+                    if (h != null) h.log("Cannot follow " + next + ": " + unavailable.getMessage());
+                }
+            }
+            publishHud();
+        }
+    }
+
+    private void entityChanged(String id, Map<String, Object> payload) {
+        synchronized (hudLock) {
+            if (!id.equals(followed)) return;
+            weatherState = payload;
+            publishHud();
+        }
+    }
+
+    /** Caller holds hudLock. */
+    private void publishHud() {
+        Hud hud = Weather.hud(clockFormat, weatherState, unitChoice);
+        // Older Kiosk Satellite versions show an HTML page, which has no place for them.
+        hudNote = !nativeMode && !hud.isEmpty() ? "The time and weather need Kiosk Satellite 2026.10.35 or later." : "";
+        screen.hud(hud);
+    }
+
+    private static String entityId(Object value) {
+        return value instanceof String && ENTITY_ID.matcher((String) value).matches() ? (String) value : "";
     }
 
     /** Cycles only while this mode is on screen, not while another screensaver mode runs. */
@@ -621,6 +685,8 @@ public final class GooglePhotosPlugin implements KioskPlugin {
     private void status(String message, boolean error) {
         PluginHost h = host;
         if (h == null || stopped) return;
+        String note = hudNote;
+        if (!note.isEmpty()) message += " " + note;
         try {
             h.status(message.length() > 1000 ? message.substring(0, 1000) : message, error);
         } catch (RuntimeException ignored) {

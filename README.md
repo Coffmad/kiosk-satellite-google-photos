@@ -9,6 +9,7 @@ A [Kiosk Satellite](https://github.com/jxlarrea/kiosk-satellite) plugin that tur
 - A crop limit, so panoramas and portraits are never cropped beyond what you allow, and a choice of which part stays in view.
 - Adjustable time per photo, crossfade duration and optional slow zoom (Ken Burns) effect.
 - Optional date-taken caption.
+- Optional clock and weather in the lower left corner: the time in 12 or 24 hour format, with the weather from Home Assistant below it.
 - Photos show at your screen's full resolution, downloaded one ahead so each change is instant.
 - Picks up new photos added to the album every few hours.
 - OneDrive, Nextcloud and Amazon Photos shares include their subfolders and albums. Videos are skipped wherever the service marks them.
@@ -79,6 +80,18 @@ The plugin subpage shows how many photos were found, or why an album could not b
 | Keep in view when cropping | **Center**, **Upper part** or **Top**. Upper part keeps heads in frame when a tall photo fills a wide screen |
 | Plain background color | Color around photos set to plain background |
 
+**Clock and weather**
+
+Drawn over the photos in the lower left corner, with the time large on top and the weather below it. Needs Kiosk Satellite 2026.10.35 or later.
+
+| Setting | What it does |
+| --- | --- |
+| Show time | **Off**, **12 hour** or **24 hour**. Uses the kiosk's own clock and time zone, so it needs no internet connection and no Home Assistant |
+| Weather | A Home Assistant `weather` entity, such as `weather.home`. Shows the current outdoor condition as an icon, with the outdoor temperature next to it. Leave empty to hide |
+| Temperature unit | **Same as Home Assistant**, **Fahrenheit** or **Celsius**. Converts when Home Assistant reports the other unit. If Home Assistant gives no unit, the number is shown as it is with the unit you chose |
+
+The weather needs Kiosk Satellite to be connected to Home Assistant. If the entity is unavailable, the weather is hidden and the time stays.
+
 **Display**
 
 | Setting | What it does |
@@ -111,6 +124,8 @@ On Kiosk Satellite 2026.10.35 and later, the plugin draws the screensaver native
   - Flickr: `www.flickr.com`, `api.flickr.com` and `*.staticflickr.com`
   - Ente Photos: `api.ente.com` and `public-albums.ente.com`. Ente encrypts photos end to end. The key in your link, the part after the `#`, is never sent to Ente: photos are decrypted on the kiosk
   - Nextcloud, ownCloud and Synology Photos: only the server in your link
+
+  The weather is read from Home Assistant through Kiosk Satellite's own connection, so the plugin sends nothing for it.
 
   Links are stored only in the plugin's settings on the kiosk.
 

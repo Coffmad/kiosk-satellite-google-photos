@@ -213,6 +213,43 @@
       ],
       "group": "Display",
       "description": "Only for Kiosk Satellite versions before 2026.10.35, whose plugin screensavers are web pages limited to 512 KB. Newer versions show every photo at full quality and ignore this setting. Cut transition also makes it rare."
+    },
+    {
+      "key": "clock",
+      "type": "select",
+      "title": "Show time",
+      "default": "Off",
+      "options": [
+        "Off",
+        "12 hour",
+        "24 hour"
+      ],
+      "group": "Clock and weather",
+      "description": "A large clock in the lower left corner. It uses the kiosk's own clock and time zone, so it needs no internet connection and no Home Assistant."
+    },
+    {
+      "key": "weatherEntity",
+      "type": "entity",
+      "title": "Weather",
+      "default": "",
+      "domains": [
+        "weather"
+      ],
+      "group": "Clock and weather",
+      "description": "A Home Assistant weather entity, such as weather.home. Shows the current outdoor condition as an icon, with the outdoor temperature, below the time. Leave empty to hide."
+    },
+    {
+      "key": "temperatureUnit",
+      "type": "select",
+      "title": "Temperature unit",
+      "default": "Same as Home Assistant",
+      "options": [
+        "Same as Home Assistant",
+        "Fahrenheit",
+        "Celsius"
+      ],
+      "group": "Clock and weather",
+      "description": "Converts the temperature when Home Assistant reports the other unit. If Home Assistant does not say which unit it uses, the number is shown as it is, with this unit."
     }
   ],
   "commands": [
@@ -237,6 +274,9 @@
     },
     {
       "title": "Display"
+    },
+    {
+      "title": "Clock and weather"
     }
   ]
 }
