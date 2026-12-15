@@ -62,6 +62,12 @@ public final class HudTest {
         String[] local = Hud.time(at(18, 30, 0), 12, NEW_YORK, Locale.US);
         check(local[0].equals("1:30") && local[1].equals("PM"), "Time zone applied: " + local[0] + local[1]);
         check(Hud.time(at(18, 30, 0), 24, NEW_YORK, Locale.US)[0].equals("13:30"), "24 hour in a time zone");
+        // The date, with the weekday and month spelled short and no zero before the day.
+        check(Hud.date(at(12, 0, 0), UTC, Locale.US).equals("Mon, Dec 14"), "Date: " + Hud.date(at(12, 0, 0), UTC, Locale.US));
+        check(Hud.date(at(12, 0, 0) + 86_400_000L, UTC, Locale.US).equals("Tue, Dec 15"), "The day after");
+        check(Hud.date(at(1, 0, 0) + 8 * 86_400_000L, UTC, Locale.US).equals("Tue, Dec 22"), "A two digit day");
+        check(Hud.date(at(2, 0, 0), NEW_YORK, Locale.US).equals("Sun, Dec 13"), "The date follows the time zone");
+        check(Hud.date(at(12, 0, 0), UTC, Locale.FRANCE).startsWith("lun"), "The weekday follows the language: " + Hud.date(at(12, 0, 0), UTC, Locale.FRANCE));
         check(Hud.untilNextMinute(at(9, 7, 0), UTC) == 60_000 && Hud.untilNextMinute(at(9, 7, 45), UTC) == 15_000, "Time to the next minute");
         check(Hud.untilNextMinute(at(9, 7, 59) + 999, UTC) == 1, "One millisecond before the minute");
         check(Hud.NONE.isEmpty() && !new Hud(12, "", "", "").isEmpty() && new Hud(0, "", "", "1°").hasWeather(), "What counts as showing something");
@@ -146,7 +152,11 @@ public final class HudTest {
             check(host.entities().equals(Collections.singletonList("ha.entity.weather.home")), "Follows the weather entity: " + host.entities());
             check(screen.hud().clock == 24 && !screen.hud().hasWeather(), "The clock shows before Home Assistant has answered");
 
+            // The plugin page says what it is waiting for, so a missing weather can be told from one not set up.
+            Thread.sleep(300);
+            check(host.status.contains("Weather: waiting for Home Assistant to report weather.home"), "Status while waiting: " + host.status);
             plugin.onEvent("ks.ha.entity.weather.home", snapshot("rainy", "temperature", 21.6, "temperature_unit", "°C"));
+            check(host.status.contains("Weather: Rainy, 22°C."), "Status once it arrives: " + host.status);
             check(screen.hud().icon.equals("mdi:weather-rainy") && screen.hud().temperature.equals("22°C"), "Weather arrives: " + screen.hud().temperature);
 
             // A later view still gets it, like a screensaver that starts after the weather arrived.
@@ -171,15 +181,24 @@ public final class HudTest {
 
             // An entity that goes away.
             plugin.onEvent("ks.ha.entity.weather.cabin", snapshot("snowy"));
+            check(host.status.contains("Weather: Snowy (no temperature from weather.cabin)."), "Status without a temperature: " + host.status);
             check(screen.hud().icon.equals("mdi:weather-snowy"), "New entity shown");
             Map<String, Object> gone = snapshot("");
             gone.put("status", "missing");
             plugin.onEvent("ks.ha.entity.weather.cabin", gone);
             check(screen.hud().icon.isEmpty(), "Hidden when the entity goes missing");
+            check(host.status.contains("weather.cabin was not found in Home Assistant"), "Status for a missing entity: " + host.status);
+            Map<String, Object> offline = snapshot("");
+            offline.put("status", "disconnected");
+            plugin.onEvent("ks.ha.entity.weather.cabin", offline);
+            check(host.status.contains("not connected to Home Assistant (disconnected)"), "Status while disconnected: " + host.status);
+            plugin.onEvent("ks.ha.entity.weather.cabin", snapshot("unavailable"));
+            check(host.status.contains("weather.cabin is unavailable"), "Status for an unavailable entity: " + host.status);
 
             // Everything off.
             plugin.configure(settings("Off", "", Weather.SAME_UNIT));
             check(host.entities().isEmpty() && screen.hud().isEmpty(), "Everything off follows nothing: " + host.entities());
+            check(!host.status.contains("Weather:"), "No weather line when no entity is chosen: " + host.status);
             // Garbage in an entity setting is not followed.
             plugin.configure(settings("Off", "weather.home; drop", Weather.SAME_UNIT));
             check(host.entities().isEmpty(), "Invalid entity IDs are ignored");

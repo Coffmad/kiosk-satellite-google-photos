@@ -9,7 +9,7 @@ A [Kiosk Satellite](https://github.com/jxlarrea/kiosk-satellite) plugin that tur
 - A crop limit, so panoramas and portraits are never cropped beyond what you allow, and a choice of which part stays in view.
 - Adjustable time per photo, crossfade duration and optional slow zoom (Ken Burns) effect.
 - Optional date-taken caption.
-- Optional clock and weather in the lower left corner: the time in 12 or 24 hour format, with the weather from Home Assistant below it.
+- Optional clock and weather in the lower left corner: the date and the time in 12 or 24 hour format, with the weather from Home Assistant beside it.
 - Photos show at your screen's full resolution, downloaded one ahead so each change is instant.
 - Picks up new photos added to the album every few hours.
 - OneDrive, Nextcloud and Amazon Photos shares include their subfolders and albums. Videos are skipped wherever the service marks them.
@@ -82,7 +82,7 @@ The plugin subpage shows how many photos were found, or why an album could not b
 
 **Clock and weather**
 
-Drawn over the photos in the lower left corner, with the time large on top and the weather below it. Needs Kiosk Satellite 2026.10.35 or later.
+Drawn over the photos in the lower left corner, like Google Home's clock: the date on top (such as Tue, Dec 15), the time large below it, and the weather icon and temperature to the right of the time. The date shows whenever the time does. Needs Kiosk Satellite 2026.10.35 or later.
 
 | Setting | What it does |
 | --- | --- |

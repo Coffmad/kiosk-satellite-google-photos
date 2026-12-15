@@ -31,6 +31,8 @@ final class SlideshowView extends View implements Native.Display {
     private final TextPaint titlePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint detailPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint timePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint datePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final android.graphics.Rect bounds = new android.graphics.Rect();
     private final TextPaint markerPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint weatherPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final Paint iconPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -56,6 +58,7 @@ final class SlideshowView extends View implements Native.Display {
         titlePaint.setColor(0xFFEEEEEE);
         detailPaint.setColor(0xFFBBBBBB);
         timePaint.setColor(Color.WHITE);
+        datePaint.setColor(Color.WHITE);
         markerPaint.setColor(Color.WHITE);
         weatherPaint.setColor(Color.WHITE);
         iconPaint.setColor(Color.WHITE);
@@ -73,6 +76,7 @@ final class SlideshowView extends View implements Native.Display {
         titlePaint.setTypeface(theme.typeface(400));
         detailPaint.setTypeface(theme.typeface(400));
         timePaint.setTypeface(theme.typeface(500));
+        datePaint.setTypeface(theme.typeface(400));
         markerPaint.setTypeface(theme.typeface(500));
         weatherPaint.setTypeface(theme.typeface(500));
     }
@@ -213,8 +217,9 @@ final class SlideshowView extends View implements Native.Display {
     }
 
     /**
-     * The time, large, in the lower left corner with the weather below it, over a soft shadow so it reads on any
-     * photo. It does not fade with the photos. The clock redraws itself each minute while on screen.
+     * Lower left, like Google Home's clock: the date on top, the time large below it and the weather to the right of
+     * the time, centered on its digits. A soft shadow and glow keep it readable on any photo. It does not fade with
+     * the photos. The clock redraws itself each minute while on screen.
      */
     private void drawHud(Canvas canvas, int width, int height) {
         Hud current = hud;
@@ -222,47 +227,60 @@ final class SlideshowView extends View implements Native.Display {
         float unit = Math.min(width, height) / 100f;
         float margin = 3 * unit;
         long now = System.currentTimeMillis();
+        java.util.TimeZone zone = java.util.TimeZone.getDefault();
+        java.util.Locale locale = java.util.Locale.getDefault();
 
         // A dark glow from the corner keeps white text readable over bright photos.
-        float radius = 48 * unit;
+        float radius = 52 * unit;
         if (radius != scrimRadius) {
             scrimRadius = radius;
             scrimPaint.setShader(new RadialGradient(0, height, radius, 0x73000000, 0x00000000, Shader.TileMode.CLAMP));
         }
         canvas.drawRect(0, height - radius, radius, height, scrimPaint);
 
-        float rowHeight = current.hasWeather() ? 5 * unit : 0;
         float bottom = height - margin;
-        if (current.hasWeather()) drawWeather(canvas, current, margin, bottom - rowHeight, rowHeight, unit);
-        if (current.clock != 0) {
-            String[] time = Hud.time(now, current.clock, java.util.TimeZone.getDefault(), java.util.Locale.getDefault());
-            timePaint.setTextSize(11 * unit);
-            markerPaint.setTextSize(3.6f * unit);
-            timePaint.setShadowLayer(1.5f * unit, 0, 0, Color.BLACK);
-            markerPaint.setShadowLayer(1.5f * unit, 0, 0, Color.BLACK);
-            float baseline = bottom - rowHeight - (rowHeight > 0 ? 1.2f * unit : 0) - timePaint.descent();
-            canvas.drawText(time[0], margin, baseline, timePaint);
-            if (!time[1].isEmpty()) canvas.drawText(time[1], margin + timePaint.measureText(time[0]) + 1 * unit, baseline, markerPaint);
-            if (tickAt <= now) {
-                long delay = Hud.untilNextMinute(now, java.util.TimeZone.getDefault());
-                tickAt = now + delay;
-                if (visible) postInvalidateDelayed(delay + 100);
-            }
+        if (current.clock == 0) {
+            // Weather alone sits in the corner on its own.
+            drawWeather(canvas, current, margin, bottom - 1 * unit, unit);
+            return;
+        }
+        String[] time = Hud.time(now, current.clock, zone, locale);
+        timePaint.setTextSize(12 * unit);
+        markerPaint.setTextSize(3.8f * unit);
+        datePaint.setTextSize(3.8f * unit);
+        for (Paint paint : new Paint[] {timePaint, markerPaint, datePaint}) paint.setShadowLayer(1.5f * unit, 0, 0, Color.BLACK);
+        // The digits' own height, so the date and the weather line up with them rather than with the font's spacing.
+        timePaint.getTextBounds("0", 0, 1, bounds);
+        float digits = bounds.height();
+        float baseline = bottom - timePaint.descent();
+        canvas.drawText(time[0], margin, baseline, timePaint);
+        float right = margin + timePaint.measureText(time[0]);
+        if (!time[1].isEmpty()) {
+            canvas.drawText(time[1], right + 1 * unit, baseline, markerPaint);
+            right += 1 * unit + markerPaint.measureText(time[1]);
+        }
+        canvas.drawText(Hud.date(now, zone, locale), margin, baseline - digits - 1.8f * unit, datePaint);
+        // Bottom aligned: the icon and the temperature stand on the same line as the digits.
+        if (current.hasWeather()) drawWeather(canvas, current, right + 3 * unit, baseline, unit);
+        if (tickAt <= now) {
+            long delay = Hud.untilNextMinute(now, zone);
+            tickAt = now + delay;
+            if (visible) postInvalidateDelayed(delay + 100);
         }
     }
 
-    /** One row: the condition's icon, or its name if KS has no such icon, then the temperature. */
-    private void drawWeather(Canvas canvas, Hud current, float left, float top, float size, float unit) {
-        weatherPaint.setTextSize(3.8f * unit);
+    /** The condition's icon, or its name if KS has no such icon, then the temperature, all standing on a baseline. */
+    private void drawWeather(Canvas canvas, Hud current, float left, float baseline, float unit) {
+        float size = 6 * unit;
+        weatherPaint.setTextSize(5 * unit);
         weatherPaint.setShadowLayer(1.5f * unit, 0, 0, Color.BLACK);
         iconPaint.setShadowLayer(1.5f * unit, 0, 0, Color.BLACK);
-        Paint.FontMetrics metrics = weatherPaint.getFontMetrics();
-        float baseline = top + size / 2 - (metrics.ascent + metrics.descent) / 2;
         float x = left;
         Path icon = current.icon.isEmpty() ? null : theme.iconPath(current.icon);
         if (icon != null) {
             canvas.save();
-            canvas.translate(x, top);
+            // The icon's drawing stops a little short of its 24 unit box, so the box sits slightly low.
+            canvas.translate(x, baseline - size + size * 0.1f);
             canvas.scale(size / 24f, size / 24f);
             canvas.drawPath(icon, iconPaint);
             canvas.restore();

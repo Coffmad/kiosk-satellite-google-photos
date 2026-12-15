@@ -165,6 +165,9 @@ public final class GooglePhotosPlugin implements KioskPlugin {
     private String followed = "";
     private Map<String, Object> weatherState;
     private volatile String hudNote = "";
+    // The last album status, so the weather line can be refreshed without waiting for the next album update.
+    private volatile String albumStatus;
+    private volatile boolean albumStatusError;
 
     private final Native.Decoder decoder;
     /** The native screensaver's scenes. Used only when Kiosk Satellite accepted the native renderer. */
@@ -320,8 +323,28 @@ public final class GooglePhotosPlugin implements KioskPlugin {
     private void publishHud() {
         Hud hud = Weather.hud(clockFormat, weatherState, unitChoice);
         // Older Kiosk Satellite versions show an HTML page, which has no place for them.
-        hudNote = !nativeMode && !hud.isEmpty() ? "The time and weather need Kiosk Satellite 2026.10.35 or later." : "";
+        hudNote = !nativeMode && !hud.isEmpty() ? "The time and weather need Kiosk Satellite 2026.10.35 or later." : weatherNote(hud);
         screen.hud(hud);
+        // Show what the weather is doing on the plugin's page, since nothing on the screensaver explains a gap.
+        String base = albumStatus;
+        if (base != null) status(base, albumStatusError);
+    }
+
+    /** What the plugin page says about the weather, so a missing one can be told from one not set up. Caller holds hudLock. */
+    private String weatherNote(Hud hud) {
+        if (followed.isEmpty()) return "";
+        Map<String, Object> snapshot = weatherState;
+        if (snapshot == null) return "Weather: waiting for Home Assistant to report " + followed + ".";
+        Object status = snapshot.get("status"), state = snapshot.get("state");
+        if ("missing".equals(status)) return "Weather: " + followed + " was not found in Home Assistant.";
+        if ("disconnected".equals(status) || "connecting".equals(status) || "not_configured".equals(status)) {
+            return "Weather: Kiosk Satellite is not connected to Home Assistant (" + status + ").";
+        }
+        if (!"available".equals(status) || !(state instanceof String) || state.equals("unavailable") || state.equals("unknown")) {
+            return "Weather: " + followed + " is " + (state instanceof String && !((String) state).isEmpty() ? state : status) + ".";
+        }
+        return "Weather: " + (hud.condition.isEmpty() ? "" : hud.condition) + (hud.temperature.isEmpty() ? "" : ", " + hud.temperature)
+            + (hud.temperature.isEmpty() ? " (no temperature from " + followed + ")." : ".");
     }
 
     private static String entityId(Object value) {
@@ -685,6 +708,8 @@ public final class GooglePhotosPlugin implements KioskPlugin {
     private void status(String message, boolean error) {
         PluginHost h = host;
         if (h == null || stopped) return;
+        albumStatus = message;
+        albumStatusError = error;
         String note = hudNote;
         if (!note.isEmpty()) message += " " + note;
         try {

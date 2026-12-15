@@ -7,7 +7,8 @@ import java.util.Locale;
 import java.util.TimeZone;
 
 /**
- * What the screensaver shows besides the photo, in the lower left corner: the time, and below it the weather.
+ * What the screensaver shows besides the photo, in the lower left corner: the date, the time below it, and the
+ * weather to the right of the time.
  * Immutable, so the worker can hand it to the views on screen. The text is worked out here, apart from Android,
  * and the view only draws it.
  */
@@ -48,6 +49,13 @@ final class Hud {
         SimpleDateFormat marker = new SimpleDateFormat("a", locale);
         marker.setTimeZone(zone);
         return new String[] {twelve + ":" + minutes, marker.format(new java.util.Date(millis))};
+    }
+
+    /** The date as "Tue, Dec 15", with the day and month names in the device's language. */
+    static String date(long millis, TimeZone zone, Locale locale) {
+        SimpleDateFormat format = new SimpleDateFormat("EEE, MMM d", locale);
+        format.setTimeZone(zone);
+        return format.format(new java.util.Date(millis));
     }
 
     /** Milliseconds until the clock next changes, at the start of the next minute. */
