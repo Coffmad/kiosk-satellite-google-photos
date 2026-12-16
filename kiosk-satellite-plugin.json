@@ -44,6 +44,14 @@
       "description": "Show vertical photos only on a portrait screen and horizontal photos only on a landscape screen. Square photos show on both. If no photo matches, every photo shows."
     },
     {
+      "key": "keepEntePhotos",
+      "type": "boolean",
+      "title": "Keep Ente photos on this kiosk",
+      "default": true,
+      "group": "Album",
+      "description": "Ente only offers a small thumbnail or the whole original, so without this every photo downloads again each time it comes round. On, each photo is saved once, shrunk to your screen, in Kiosk Satellite's private storage, using up to 200 MB. Ente encrypts photos end to end, so turn this off if you do not want decrypted copies kept on this kiosk. Turning it off deletes them."
+    },
+    {
       "key": "interval",
       "type": "number",
       "title": "Time per photo",

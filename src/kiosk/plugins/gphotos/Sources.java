@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package kiosk.plugins.gphotos;
 
+import java.io.File;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -15,6 +16,10 @@ final class Sources {
     /** JPEG quality for photos the device shrinks itself, when no lower quality was asked for. */
     static final int DEVICE_QUALITY = 85;
     private static final int MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+    /** How much of the device's storage kept Ente photos may use. */
+    static final long ENTE_CACHE_BYTES = 200L * 1024 * 1024;
+    /** Quality of the kept copy. High, since it is the one shown. */
+    static final int ENTE_CACHE_QUALITY = 90;
 
     /** A download address that no longer works. Reloading the album issues fresh ones. */
     static final class Expired extends IOException {
@@ -36,6 +41,10 @@ final class Sources {
     private String cachedKey;
     private byte[] cached;
     private boolean expired;
+    private EnteCache enteCache;
+
+    /** Keeps downloaded Ente photos in this folder, shrunk to the screen, or stops keeping them when null. */
+    void useEnteCache(File dir) { enteCache = dir == null ? null : new EnteCache(dir, ENTE_CACHE_BYTES); }
 
     Sources(Http http, Shrinker shrinker) {
         this.http = http;
@@ -138,11 +147,26 @@ final class Sources {
                     byte[] sized = cache(photo.id + "|" + width + "x" + height, photo, width, height);
                     return quality > 0 && !raw ? shrinker.shrink(sized, width, height, quality) : sized;
                 }
+                case ENTE: {
+                    EnteCache kept = enteCache;
+                    if (kept == null) {
+                        byte[] original = cache(photo.id, photo, width, height);
+                        return raw ? original : shrinker.shrink(original, width, height, quality > 0 ? quality : DEVICE_QUALITY);
+                    }
+                    // Ente has only a small thumbnail and the whole original, so a photo is downloaded once, shrunk to
+                    // the screen and kept. Later passes through the album then cost no data at all.
+                    String name = EnteCache.key(photo.id, width, height);
+                    byte[] stored = kept.get(name);
+                    if (stored == null) {
+                        stored = shrinker.shrink(cache(photo.id, photo, width, height), width, height, ENTE_CACHE_QUALITY);
+                        kept.put(name, stored);
+                    }
+                    return quality > 0 && !raw ? shrinker.shrink(stored, width, height, quality) : stored;
+                }
                 case NEXTCLOUD:
                 case DROPBOX:
                 case FLICKR:
-                case SYNOLOGY:
-                case ENTE: {
+                case SYNOLOGY: {
                     // Fixed sizes from the service, shrunk to the screen on the device. The first, largest request is kept
                     // while smaller sizes are tried.
                     byte[] original = cache(photo.id, photo, width, height);

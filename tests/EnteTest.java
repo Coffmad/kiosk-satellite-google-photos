@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package kiosk.plugins.gphotos;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -93,6 +94,7 @@ public final class EnteTest {
         album();
         photos();
         errors();
+        keeping();
         System.out.println("EnteTest passed");
     }
 
@@ -304,6 +306,133 @@ public final class EnteTest {
             check(false, "An empty album is an error");
         } catch (IOException error) {
             check(error.getMessage().contains("No photos found"), "Empty album message: " + error.getMessage());
+        }
+    }
+
+    static File tempDir() throws IOException {
+        File dir = java.nio.file.Files.createTempDirectory("ente-cache-test").toFile();
+        dir.deleteOnExit();
+        return dir;
+    }
+
+    static void deleteAll(File dir) {
+        File[] files = dir.listFiles();
+        if (files != null) for (File file : files) file.delete();
+        dir.delete();
+    }
+
+    static int photoDownloads(NewSourcesTest.Fake http) {
+        return http.to("https://public-albums.ente.com/download/").size() + http.to("https://public-albums.ente.com/preview/").size();
+    }
+
+    /** Photos are kept once downloaded, so going round the album again costs no data. */
+    static void keeping() throws Exception {
+        // The cache by itself.
+        File dir = tempDir();
+        try {
+            EnteCache cache = new EnteCache(dir, 250);
+            String a = EnteCache.key("en:1", 100, 50), b = EnteCache.key("en:2", 100, 50), c = EnteCache.key("en:3", 100, 50);
+            check(a.equals("en-1-100x50") && EnteCache.key("en:../x", 1, 1) == null && EnteCache.key("xx:1", 1, 1) == null && EnteCache.key("en:", 1, 1) == null,
+                "Keys are plain, and anything that could leave the folder has none");
+            check(cache.get(a) == null && cache.get(null) == null, "Nothing is kept at first");
+            byte[] hundred = new byte[100];
+            Arrays.fill(hundred, (byte) 7);
+            cache.put(a, hundred);
+            check(Arrays.equals(cache.get(a), hundred), "A kept photo comes back unchanged");
+            // Over the limit, the one used longest ago goes first, and reading counts as use.
+            new File(dir, a + ".jpg").setLastModified(System.currentTimeMillis() - 30_000);
+            cache.put(b, hundred);
+            new File(dir, b + ".jpg").setLastModified(System.currentTimeMillis() - 20_000);
+            check(cache.get(a) != null, "Reading refreshes it");
+            cache.put(c, hundred);
+            check(cache.get(b) == null && cache.get(a) != null && cache.get(c) != null, "The least recently used photo goes when the limit is passed");
+            cache.put(EnteCache.key("en:9", 1, 1), new byte[300]);
+            check(cache.get(EnteCache.key("en:9", 1, 1)) == null, "A photo bigger than the whole limit is not kept");
+            check(!new File(dir, "en-9-1x1.tmp").exists(), "No half-written files are left");
+            EnteCache.clear(dir);
+            check(cache.get(a) == null && cache.get(c) == null, "Clearing removes them");
+        } finally {
+            deleteAll(dir);
+        }
+
+        // Through Sources: a second pass, even after a restart, downloads nothing.
+        dir = tempDir();
+        try {
+            NewSourcesTest.Fake http = ente("d", true);
+            NewSourcesTest.FakeShrinker shrinker = new NewSourcesTest.FakeShrinker();
+            Sources first = new Sources(http, shrinker);
+            first.useEnteCache(dir);
+            List<Album.Photo> photos = first.load(LINK);
+            for (Album.Photo photo : photos) first.fetch(photo, 1920, 1080, 0, true);
+            int once = photoDownloads(http);
+            check(once == photos.size(), "One download per photo on the first pass: " + once);
+            for (Album.Photo photo : photos) first.fetch(photo, 1920, 1080, 0, true);
+            check(photoDownloads(http) == once, "The second pass downloads nothing");
+            Sources restarted = new Sources(http, shrinker);
+            restarted.useEnteCache(dir);
+            for (Album.Photo photo : photos) restarted.fetch(photo, 1920, 1080, 0, true);
+            check(photoDownloads(http) == once, "Nor after a restart");
+            for (Album.Photo photo : photos) first.fetch(photo, 1280, 800, 0, true);
+            check(photoDownloads(http) == once + photos.size(), "Another screen size is a different picture and downloads once");
+            // Without a cache, as before: every fetch of a new photo downloads.
+            NewSourcesTest.Fake plainHttp = ente("d", true);
+            Sources plain = new Sources(plainHttp, shrinker);
+            for (Album.Photo photo : plain.load(LINK)) plain.fetch(photo, 1920, 1080, 0, true);
+            for (Album.Photo photo : plain.load(LINK)) plain.fetch(photo, 1920, 1080, 0, true);
+            check(photoDownloads(plainHttp) == 2 * photos.size(), "Without it every pass downloads again: " + photoDownloads(plainHttp));
+        } finally {
+            deleteAll(dir);
+        }
+
+        // The whole plugin, going round a six photo album more than twice.
+        dir = tempDir();
+        try {
+            int passes = 15;
+            NewSourcesTest.Fake kept = ente("d", true), uncached = ente("d", true);
+            int[] counts = new int[2];
+            Object[][] runs = {{kept, dir, 0}, {uncached, null, 1}};
+            for (Object[] run : runs) {
+                NewSourcesTest.Fake http = (NewSourcesTest.Fake) run[0];
+                NativeTest.Host host = new NativeTest.Host();
+                GooglePhotosPlugin plugin = new GooglePhotosPlugin(http, new NewSourcesTest.FakeShrinker(), new NativeTest.FakeDecoder(), (File) run[1]);
+                plugin.start(host, NativeTest.settings(LINK));
+                try {
+                    Thread.sleep(600);
+                    for (int i = 0; i < passes; i++) {
+                        plugin.execute("next", java.util.Collections.<String, Object>emptyMap());
+                        Thread.sleep(200);
+                    }
+                    counts[(Integer) run[2]] = photoDownloads(http);
+                    check(http.to("https://api.ente.com/public-collection/info").size() == 1, "The album is listed once, not at every photo");
+                } finally {
+                    plugin.stop();
+                }
+            }
+            check(counts[0] <= 6, "Six photos, shown many times, download at most once each: " + counts[0]);
+            check(counts[1] > 2 * counts[0], "Without keeping them it downloads far more: " + counts[1] + " against " + counts[0]);
+            File[] files = dir.listFiles();
+            check(files != null && files.length >= 1 && files.length <= 6, "Photos are kept in the folder");
+
+            // Turning the setting off deletes them and downloads as before.
+            NewSourcesTest.Fake http = ente("d", true);
+            NativeTest.Host host = new NativeTest.Host();
+            GooglePhotosPlugin plugin = new GooglePhotosPlugin(http, new NewSourcesTest.FakeShrinker(), new NativeTest.FakeDecoder(), dir);
+            Map<String, Object> off = NativeTest.settings(LINK);
+            off.put("keepEntePhotos", false);
+            plugin.start(host, off);
+            try {
+                Thread.sleep(600);
+                File[] left = dir.listFiles();
+                check(left == null || left.length == 0, "Turning it off deletes what was kept");
+                plugin.execute("next", java.util.Collections.<String, Object>emptyMap());
+                Thread.sleep(300);
+                File[] after = dir.listFiles();
+                check(after == null || after.length == 0, "Nothing is kept while it is off");
+            } finally {
+                plugin.stop();
+            }
+        } finally {
+            deleteAll(dir);
         }
     }
 

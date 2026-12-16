@@ -9,5 +9,6 @@ __pycache__/
 .playwright-mcp/
 .internal/
 benchmarks/
+*.DS_Store
 
 AGENTS.md

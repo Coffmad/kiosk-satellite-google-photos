@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package kiosk.plugins.gphotos;
 
+import java.io.File;
 import java.io.IOException;
 import java.text.DateFormat;
 import java.text.SimpleDateFormat;
@@ -67,6 +68,8 @@ public final class GooglePhotosPlugin implements KioskPlugin {
         final String date;
         final int maxSize;
         final boolean reduceQuality;
+        /** Keep Ente photos on the kiosk so they download once. On unless the setting says otherwise. */
+        final boolean keepEntePhotos;
 
         Config(Map<String, Object> settings) {
             links = String.join(" ", Album.links(string(settings.get("albumLinks"), "")));
@@ -88,6 +91,7 @@ public final class GooglePhotosPlugin implements KioskPlugin {
             date = DATE_MONTH.equals(dates) || DATE_FULL.equals(dates) ? (String) dates : "";
             maxSize = "1280 px".equals(settings.get("maxSize")) ? 1280 : "2560 px".equals(settings.get("maxSize")) ? 2560 : 1920;
             reduceQuality = REDUCE_QUALITY.equals(settings.get("oversize"));
+            keepEntePhotos = !Boolean.FALSE.equals(settings.get("keepEntePhotos"));
         }
 
         Slides.Style style() {
@@ -101,7 +105,7 @@ public final class GooglePhotosPlugin implements KioskPlugin {
 
         private String key() {
             return links + "|" + refreshMs + "|" + matchOrientation + "|" + intervalMs + "|" + shuffle + "|" + fadeSeconds + "|" + zoom + "|"
-                + zoomAmount + "|" + focusY + "|" + background + "|" + date + "|" + sizing();
+                + zoomAmount + "|" + focusY + "|" + background + "|" + date + "|" + sizing() + "|" + keepEntePhotos;
         }
 
         @Override public boolean equals(Object other) { return other instanceof Config && key().equals(((Config) other).key()); }
@@ -169,22 +173,30 @@ public final class GooglePhotosPlugin implements KioskPlugin {
     private volatile String albumStatus;
     private volatile boolean albumStatusError;
 
+    /** Where Ente photos are kept, or null to keep none, as in tests. */
+    private final File enteCacheDir;
     private final Native.Decoder decoder;
     /** The native screensaver's scenes. Used only when Kiosk Satellite accepted the native renderer. */
     private final Native.Screen screen = new Native.Screen();
     /** True when Kiosk Satellite draws the native screensaver, false for the HTML pages of older versions. */
     private volatile boolean nativeMode;
 
-    public GooglePhotosPlugin() { this(new Http.Default(), new AndroidShrinker(), new AndroidDecoder()); }
+    /** On Android the temporary folder is the app's private cache, which Android may also clear when space runs low. */
+    public GooglePhotosPlugin() {
+        this(new Http.Default(), new AndroidShrinker(), new AndroidDecoder(), new File(System.getProperty("java.io.tmpdir", "."), "shared-album-ente"));
+    }
 
     GooglePhotosPlugin(Http http) { this(http, new AndroidShrinker(), new AndroidDecoder()); }
 
     GooglePhotosPlugin(Http http, Shrinker shrinker) { this(http, shrinker, new AndroidDecoder()); }
 
-    GooglePhotosPlugin(Http http, Shrinker shrinker, Native.Decoder decoder) {
+    GooglePhotosPlugin(Http http, Shrinker shrinker, Native.Decoder decoder) { this(http, shrinker, decoder, null); }
+
+    GooglePhotosPlugin(Http http, Shrinker shrinker, Native.Decoder decoder, File enteCacheDir) {
         this.http = http;
         this.sources = new Sources(http, shrinker);
         this.decoder = decoder;
+        this.enteCacheDir = enteCacheDir;
     }
 
     @Override
@@ -245,6 +257,15 @@ public final class GooglePhotosPlugin implements KioskPlugin {
         Config next = new Config(settings);
         if (next.equals(config)) return;
         config = next;
+        // Worker thread only touches the cache, so a change goes through it too.
+        ScheduledExecutorService running = worker;
+        if (running != null && enteCacheDir != null) {
+            final boolean keep = next.keepEntePhotos;
+            running.execute(() -> {
+                if (!keep) EnteCache.clear(enteCacheDir);
+                sources.useEnteCache(keep ? enteCacheDir : null);
+            });
+        }
         schedule(0, false);
     }
 
