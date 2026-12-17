@@ -77,12 +77,15 @@ final class ICloud {
             throw new IOException("iCloud album not found. Check the link and that Public Website is still on");
         }
         if (response.status != 200) throw new IOException("iCloud returned HTTP " + response.status);
-        Object list = json(response).get("photos");
+        Map<?, ?> stream = json(response);
+        // The album's name, as the owner gave it in Photos.
+        String albumName = OneDrive.string(stream.get("streamName")).trim();
+        Object list = stream.get("photos");
         List<Album.Photo> photos = new ArrayList<>();
         if (list instanceof List) {
             String base = "https://" + host + "/" + token + "/sharedstreams/";
             for (Object entry : (List<?>) list) {
-                Album.Photo photo = photo(OneDrive.map(entry), base);
+                Album.Photo photo = photo(OneDrive.map(entry), base, albumName);
                 if (photo != null) photos.add(photo);
             }
         }
@@ -107,7 +110,9 @@ final class ICloud {
     }
 
     /** A photo from an album entry: its largest version. Null for videos and unusable entries. */
-    static Album.Photo photo(Map<?, ?> entry, String base) {
+    static Album.Photo photo(Map<?, ?> entry, String base) { return photo(entry, base, ""); }
+
+    static Album.Photo photo(Map<?, ?> entry, String base, String albumName) {
         if ("video".equals(entry.get("mediaAssetType"))) return null;
         String guid = OneDrive.string(entry.get("photoGuid"));
         if (!GUID.matcher(guid).matches()) return null;
@@ -125,7 +130,7 @@ final class ICloud {
         }
         if (checksum.isEmpty()) return null;
         long taken = Sources.isoTime(OneDrive.string(entry.get("dateCreated")));
-        return new Album.Photo(Album.Source.ICLOUD, "ic:" + guid, base, checksum, width, height, taken);
+        return new Album.Photo(Album.Source.ICLOUD, "ic:" + guid, base, checksum, width, height, taken, albumName);
     }
 
     /** The full photo, through a short-lived address looked up for it. */

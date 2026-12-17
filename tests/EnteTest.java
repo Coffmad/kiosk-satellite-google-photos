@@ -95,6 +95,7 @@ public final class EnteTest {
         photos();
         errors();
         keeping();
+        albumName();
         System.out.println("EnteTest passed");
     }
 
@@ -217,6 +218,7 @@ public final class EnteTest {
         check(first.width == 100 && first.height == 50 && first.taken == 1700009999000L, "Edited date and size from the public metadata");
         check(original.width == 4000 && original.height == 3000 && original.taken == 1700000000000L, "Size and date of an unedited photo");
         check(photos.get(5).width == 0 && photos.get(5).height == 0, "A photo without public metadata has no size");
+        for (Album.Photo photo : photos) check(photo.album.equals("Fixture album"), "Every photo carries the album's decrypted name: " + photo.album);
         // The asset ends in whether the original may be used: plain image formats under the size limit only.
         String[] expected = {"en:107=1", "en:105=0", "en:104=0", "en:102=0", "en:101=1", "en:109=1"};
         for (int i = 0; i < expected.length; i++) {
@@ -433,6 +435,31 @@ public final class EnteTest {
             }
         } finally {
             deleteAll(dir);
+        }
+    }
+
+    /** The album's name reaches the screen only when asked for. */
+    static void albumName() throws Exception {
+        for (boolean show : new boolean[] {true, false}) {
+            NativeTest.Host host = new NativeTest.Host();
+            GooglePhotosPlugin plugin = new GooglePhotosPlugin(ente("d", true), new NewSourcesTest.FakeShrinker(), new NativeTest.FakeDecoder());
+            Map<String, Object> settings = NativeTest.settings(LINK);
+            settings.put("showAlbumName", show);
+            plugin.start(host, settings);
+            try {
+                Native.Screen screen = NativeTest.screenOf(host.factory);
+                for (int waited = 0; (screen.scene() == null || screen.scene().isMessage()) && waited < 50; waited++) Thread.sleep(100);
+                check(screen.scene() != null && !screen.scene().isMessage(), "A photo is on screen");
+                String shown = screen.scene().current.album;
+                check(show ? shown.equals("Fixture album") : shown.isEmpty(), "Album name " + (show ? "shown" : "hidden") + ": '" + shown + "'");
+                // Changing the setting redraws the photo on screen without waiting for the next one.
+                settings.put("showAlbumName", !show);
+                plugin.configure(settings);
+                for (int waited = 0; screen.scene().current.album.isEmpty() != show && waited < 50; waited++) Thread.sleep(100);
+                check(screen.scene().current.album.isEmpty() == show, "Toggling the setting changes the photo on screen");
+            } finally {
+                plugin.stop();
+            }
         }
     }
 

@@ -117,9 +117,11 @@ final class Ente {
         Map<?, ?> collection = OneDrive.map(json(info).get("collection"));
         // A wrong key fails here, with a clearer message than a list of photos that will not open.
         String encryptedName = OneDrive.string(collection.get("encryptedName"));
+        String albumName = OneDrive.string(collection.get("name"));
         if (!encryptedName.isEmpty()) {
             try {
-                EnteCrypto.secretboxOpen(EnteCrypto.base64(encryptedName), EnteCrypto.base64(OneDrive.string(collection.get("nameDecryptionNonce"))), album.key);
+                byte[] name = EnteCrypto.secretboxOpen(EnteCrypto.base64(encryptedName), EnteCrypto.base64(OneDrive.string(collection.get("nameDecryptionNonce"))), album.key);
+                albumName = new String(name, java.nio.charset.StandardCharsets.UTF_8);
             } catch (IOException | IllegalArgumentException wrong) {
                 throw new IOException("The key in that Ente link does not match the album. Copy the whole link again, including the part after the #");
             }
@@ -146,7 +148,7 @@ final class Ente {
                         continue;
                     }
                     try {
-                        Album.Photo photo = photo(file, album);
+                        Album.Photo photo = photo(file, album, albumName.trim());
                         if (photo == null) files.remove(id);
                         else files.put(id, photo);
                     } catch (IOException | IllegalArgumentException | ClassCastException unreadable) {
@@ -171,7 +173,7 @@ final class Ente {
     }
 
     /** A photo from a file entry. Null for videos. Throws when the entry cannot be decrypted. */
-    private static Album.Photo photo(Map<?, ?> file, Link album) throws IOException {
+    private static Album.Photo photo(Map<?, ?> file, Link album, String albumName) throws IOException {
         byte[] key = EnteCrypto.secretboxOpen(EnteCrypto.base64(OneDrive.string(file.get("encryptedKey"))),
             EnteCrypto.base64(OneDrive.string(file.get("keyDecryptionNonce"))), album.key);
         Map<?, ?> metadata = decryptJson(OneDrive.map(file.get("metadata")), "encryptedData", "decryptionHeader", key);
@@ -196,7 +198,7 @@ final class Ente {
         long id = number(file.get("id"));
         // Ente times are microseconds.
         return new Album.Photo(Album.Source.ENTE, "en:" + id, album.token, asset,
-            (int) number(shown.get("w")), (int) number(shown.get("h")), taken / 1000);
+            (int) number(shown.get("w")), (int) number(shown.get("h")), taken / 1000, albumName);
     }
 
     /**

@@ -16,12 +16,26 @@
   ],
   "settings": [
     {
+      "key": "albums",
+      "type": "list",
+      "title": "Shared albums",
+      "default": [],
+      "group": "Album",
+      "addTitle": "Add album",
+      "maxItems": 32,
+      "row": { "title": "link" },
+      "fields": [
+        { "key": "link", "type": "string", "title": "Share link", "required": true }
+      ],
+      "description": "One row per album: tap Add album and paste its share link. Works with Google Photos, OneDrive (Anyone with the link), iCloud (Public Website on), Dropbox, Amazon Photos, Flickr, Ente Photos, Nextcloud, ownCloud and Synology Photos. Links must be public, with no password."
+    },
+    {
       "key": "albumLinks",
       "type": "string",
-      "title": "Shared album links",
+      "title": "More album links (optional)",
       "default": "",
       "group": "Album",
-      "description": "Paste a share link, or several separated by spaces to mix albums. Works with Google Photos, OneDrive (Anyone with the link), iCloud (Public Website on), Dropbox, Amazon Photos, Flickr, Ente Photos (public album link), Nextcloud or ownCloud and Synology Photos. Links must be public, with no password. Work or school OneDrive is not supported."
+      "description": "Links saved here before the list existed keep working. Each link adds to the Shared albums above. This field holds at most 512 characters, so use the list for long links."
     },
     {
       "key": "refreshHours",
@@ -49,7 +63,7 @@
       "title": "Keep Ente photos on this kiosk",
       "default": true,
       "group": "Album",
-      "description": "Ente only offers a small thumbnail or the whole original, so without this every photo downloads again each time it comes round. On, each photo is saved once, shrunk to your screen, in Kiosk Satellite's private storage, using up to 200 MB. Ente encrypts photos end to end, so turn this off if you do not want decrypted copies kept on this kiosk. Turning it off deletes them."
+      "description": "Ente only offers a small thumbnail or the whole original, so without this every photo downloads again each time it comes round. On, each photo is saved once, shrunk to your screen, in Kiosk Satellite's private storage (up to 200 MB). It is decrypted, so turn this off if you would rather not keep copies. Off deletes them."
     },
     {
       "key": "interval",
@@ -196,6 +210,14 @@
       ],
       "group": "Display",
       "description": "A small caption in the bottom right corner."
+    },
+    {
+      "key": "showAlbumName",
+      "type": "boolean",
+      "title": "Show album name",
+      "default": false,
+      "group": "Display",
+      "description": "The name of the album a photo is in, at the bottom right, below the date. Long names are shortened to fit beside the clock. Only Ente and iCloud albums have a name to show. Needs Kiosk Satellite 2026.10.35 or later."
     },
     {
       "key": "maxSize",

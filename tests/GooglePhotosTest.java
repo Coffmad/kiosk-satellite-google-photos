@@ -195,6 +195,19 @@ public final class GooglePhotosTest {
         check(Album.links(" https://photos.app.goo.gl/a,https://photos.app.goo.gl/b\nhttps://photos.app.goo.gl/a ")
             .equals(Arrays.asList("https://photos.app.goo.gl/a", "https://photos.app.goo.gl/b")), "Link splitting");
         check(Album.links("").isEmpty(), "Empty links");
+        // The Shared albums list: one link per row, then the older text setting, with repeats dropped.
+        Map<String, Object> listed = settings("https://photos.app.goo.gl/b");
+        java.util.List<Map<String, Object>> rows = new java.util.ArrayList<>();
+        for (String link : new String[] {"https://photos.app.goo.gl/a", "", "https://photos.app.goo.gl/b"}) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("link", link);
+            rows.add(row);
+        }
+        listed.put("albums", rows);
+        check(new GooglePhotosPlugin.Config(listed).links.equals("https://photos.app.goo.gl/a https://photos.app.goo.gl/b"),
+            "List rows come first, then the text setting, without repeats");
+        check(new GooglePhotosPlugin.Config(settings("https://photos.app.goo.gl/b")).links.equals("https://photos.app.goo.gl/b"),
+            "The text setting alone still works");
         Album.validate(SHORT);
         Album.validate(SHARE);
         for (String bad : new String[] {"http://photos.app.goo.gl/a", "https://example.com/share/x", "https://photos.google.com/album/AF1Qip", "file:///etc/hosts"}) {

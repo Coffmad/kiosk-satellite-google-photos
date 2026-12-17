@@ -66,13 +66,28 @@ public final class GooglePhotosPlugin implements KioskPlugin {
         final int focusY;
         final String background;
         final String date;
+        /** Show the name of the album a photo is in, when the service gives one. */
+        final boolean showAlbum;
         final int maxSize;
         final boolean reduceQuality;
         /** Keep Ente photos on the kiosk so they download once. On unless the setting says otherwise. */
         final boolean keepEntePhotos;
 
+        /** The links typed into the Shared albums list, one per row, as one string. */
+        static String albumRows(List<?> rows) {
+            StringBuilder joined = new StringBuilder();
+            for (Object row : rows) {
+                if (!(row instanceof Map)) continue;
+                Object link = ((Map<?, ?>) row).get("link");
+                if (link instanceof String) joined.append(' ').append(link);
+            }
+            return joined.toString();
+        }
+
         Config(Map<String, Object> settings) {
-            links = String.join(" ", Album.links(string(settings.get("albumLinks"), "")));
+            Object rows = settings.get("albums");
+            links = String.join(" ", Album.links((rows instanceof List ? albumRows((List<?>) rows) : "")
+                    + " " + string(settings.get("albumLinks"), "")));
             refreshMs = Math.round(number(settings.get("refreshHours"), 6, 1, 168) * 60 * MINUTE);
             matchOrientation = Boolean.TRUE.equals(settings.get("matchOrientation"));
             intervalMs = Math.round(number(settings.get("interval"), 30, 5, 3600) * 1000);
@@ -89,6 +104,7 @@ public final class GooglePhotosPlugin implements KioskPlugin {
             background = string(settings.get("backgroundColor"), "#000000");
             Object dates = settings.get("dateCaption");
             date = DATE_MONTH.equals(dates) || DATE_FULL.equals(dates) ? (String) dates : "";
+            showAlbum = Boolean.TRUE.equals(settings.get("showAlbumName"));
             maxSize = "1280 px".equals(settings.get("maxSize")) ? 1280 : "2560 px".equals(settings.get("maxSize")) ? 2560 : 1920;
             reduceQuality = REDUCE_QUALITY.equals(settings.get("oversize"));
             keepEntePhotos = !Boolean.FALSE.equals(settings.get("keepEntePhotos"));
@@ -105,7 +121,7 @@ public final class GooglePhotosPlugin implements KioskPlugin {
 
         private String key() {
             return links + "|" + refreshMs + "|" + matchOrientation + "|" + intervalMs + "|" + shuffle + "|" + fadeSeconds + "|" + zoom + "|"
-                + zoomAmount + "|" + focusY + "|" + background + "|" + date + "|" + sizing() + "|" + keepEntePhotos;
+                + zoomAmount + "|" + focusY + "|" + background + "|" + date + "|" + showAlbum + "|" + sizing() + "|" + keepEntePhotos;
         }
 
         @Override public boolean equals(Object other) { return other instanceof Config && key().equals(((Config) other).key()); }
@@ -539,7 +555,7 @@ public final class GooglePhotosPlugin implements KioskPlugin {
     }
 
     private Native.Layer layer(Native.Picture picture, long start, Config c) {
-        return new Native.Layer(picture, fitFor(picture.photo, c), caption(picture.photo, c), start);
+        return new Native.Layer(picture, fitFor(picture.photo, c), caption(picture.photo, c), c.showAlbum ? picture.photo.album : "", start);
     }
 
     /** A setup, loading or error message in place of photos. */

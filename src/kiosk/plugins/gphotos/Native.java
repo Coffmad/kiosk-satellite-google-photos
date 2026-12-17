@@ -43,12 +43,17 @@ final class Native {
         final Picture picture;
         final Slides.Fit fit;
         final String caption;
+        /** The album's name when the person asked for it to show, or empty. */
+        final String album;
         final long start;
 
-        Layer(Picture picture, Slides.Fit fit, String caption, long start) {
+        Layer(Picture picture, Slides.Fit fit, String caption, long start) { this(picture, fit, caption, "", start); }
+
+        Layer(Picture picture, Slides.Fit fit, String caption, String album, long start) {
             this.picture = picture;
             this.fit = fit;
             this.caption = caption == null ? "" : caption;
+            this.album = album == null ? "" : album;
             this.start = start;
         }
     }

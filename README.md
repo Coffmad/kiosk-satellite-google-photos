@@ -44,7 +44,7 @@ Or search for `Shared Album Screensaver` in **Settings > Plugin Manager > Browse
    - **Nextcloud or ownCloud:** share the folder with **Share link**, without a password, and copy it. It looks like `https://your.server/s/AbCdEf...` or `https://your.server/index.php/s/AbCdEf...`. Any Nextcloud or ownCloud server works, including your own.
    - **Synology Photos:** select the album, choose **Share**, turn on **Share link** with **Public** privacy and no password, and copy it. It looks like `https://your.nas/mo/sharing/AbCdEf` (or a `quickconnect.to` address). Your NAS must be reachable from the kiosk.
 2. In Kiosk Satellite, enable **Shared Album Screensaver** from its entry row in **Plugin Manager** and open its subpage.
-3. Paste the link into **Shared album links**. Add more links separated by spaces to mix albums.
+3. Under **Shared albums**, tap **Add album** and paste the link. Add one row per album to mix albums.
 4. Open **Screensaver > Screensaver mode** and choose **Shared Albums (Shared Album Screensaver)**. You can also choose it in a screensaver schedule entry.
 
 The plugin subpage shows how many photos were found, or why an album could not be read.
@@ -55,7 +55,8 @@ The plugin subpage shows how many photos were found, or why an album could not b
 
 | Setting | What it does |
 | --- | --- |
-| Shared album links | One or more share links from any supported service, separated by spaces |
+| Shared albums | One row per album, each with a share link from any supported service. Needs a Kiosk Satellite release that supports list settings |
+| More album links (optional) | The earlier single text field, kept so saved links still work. It holds at most 512 characters, so use Shared albums for long links such as Ente's. Links here are added to the rows above |
 | Check album for new photos every | How often the album list is downloaded again, 1 to 48 hours |
 | Keep Ente photos on this kiosk | On by default. Saves each Ente photo once, shrunk to your screen, in Kiosk Satellite's private storage, using up to 200 MB, so it downloads once instead of every time it comes round. Ente encrypts photos end to end, so turn this off if you do not want decrypted copies kept on the kiosk. Turning it off deletes them |
 | Only photos that match the screen | Shows vertical photos only on a portrait screen and horizontal photos only on a landscape screen. Square photos show on both. When the kiosk is turned, the next screensaver start picks up the new orientation. If no photo in the album matches, every photo shows. Off by default |
@@ -98,6 +99,7 @@ The weather needs Kiosk Satellite to be connected to Home Assistant. If the enti
 | Setting | What it does |
 | --- | --- |
 | Show date taken | **Off**, **Month and year** or **Full date**, in the bottom right corner |
+| Show album name | Shows the name of the album a photo is in, at the bottom right, below the date. Long names are shortened to fit beside the clock. Only Ente and iCloud albums have a name to show, and it needs Kiosk Satellite 2026.10.35 or later. Off by default |
 | Maximum photo size | Caps the download size at 1280, 1920 or 2560 pixels on the long side |
 | When a photo is too large | Only for Kiosk Satellite versions before 2026.10.35, see below. **Reduce resolution (keep quality)** or **Reduce quality (keep resolution)** |
 

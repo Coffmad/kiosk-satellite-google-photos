@@ -213,6 +213,7 @@ public final class SourcesTest {
         check(first.source == Album.Source.ICLOUD && first.width == 1242 && first.height == 2208 && first.asset.equals("large1"),
             "Largest version chosen");
         check(first.taken == Sources.isoTime("2026-01-02T03:04:05Z") && photos.get(1).taken == 0, "iCloud dates");
+        check(first.album.equals("Album") && photos.get(1).album.equals("Album"), "iCloud album name from the stream: " + first.album);
         check(http.to("https://p42-sharedstreams.icloud.com/").size() == 1, "Follows the partition redirect once");
         Call stream = http.to("https://p23-sharedstreams.icloud.com/").get(0);
         check("{\"streamCtag\":null}".equals(stream.body) && "https://www.icloud.com".equals(stream.headers.get("Origin")), "Album request");

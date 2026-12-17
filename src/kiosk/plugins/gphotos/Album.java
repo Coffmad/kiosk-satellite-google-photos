@@ -37,13 +37,20 @@ final class Album {
         final int width;
         final int height;
         final long taken;
+        /** The name of the album it is in, or empty when the service does not give one. */
+        final String album;
 
         Photo(String id, String url, int width, int height, long taken) {
             this(Source.GOOGLE, id, url, "", width, height, taken);
         }
 
         Photo(Source source, String id, String url, String asset, int width, int height, long taken) {
+            this(source, id, url, asset, width, height, taken, "");
+        }
+
+        Photo(Source source, String id, String url, String asset, int width, int height, long taken, String album) {
             this.source = source;
+            this.album = album == null ? "" : album;
             this.id = id;
             this.url = url;
             this.asset = asset;

@@ -14,6 +14,7 @@ import android.graphics.Shader;
 import android.text.Layout;
 import android.text.StaticLayout;
 import android.text.TextPaint;
+import android.text.TextUtils;
 import android.view.View;
 import me.jxl.kiosk.plugins.KsTheme;
 import me.jxl.kiosk.plugins.OverlayFactory;
@@ -32,6 +33,7 @@ final class SlideshowView extends View implements Native.Display {
     private final TextPaint detailPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint timePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint datePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint albumPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final android.graphics.Rect bounds = new android.graphics.Rect();
     private final TextPaint markerPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint weatherPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
@@ -59,6 +61,7 @@ final class SlideshowView extends View implements Native.Display {
         detailPaint.setColor(0xFFBBBBBB);
         timePaint.setColor(Color.WHITE);
         datePaint.setColor(Color.WHITE);
+        albumPaint.setColor(Color.WHITE);
         markerPaint.setColor(Color.WHITE);
         weatherPaint.setColor(Color.WHITE);
         iconPaint.setColor(Color.WHITE);
@@ -77,6 +80,7 @@ final class SlideshowView extends View implements Native.Display {
         detailPaint.setTypeface(theme.typeface(400));
         timePaint.setTypeface(theme.typeface(500));
         datePaint.setTypeface(theme.typeface(400));
+        albumPaint.setTypeface(theme.typeface(500));
         markerPaint.setTypeface(theme.typeface(500));
         weatherPaint.setTypeface(theme.typeface(500));
     }
@@ -187,7 +191,8 @@ final class SlideshowView extends View implements Native.Display {
         photoPaint.setAlpha(alpha);
         canvas.drawBitmap(picture.bitmap, null, rect, photoPaint);
         canvas.restore();
-        if (!layer.caption.isEmpty()) drawCaption(canvas, layer.caption, alpha, width, height);
+        if (!layer.caption.isEmpty()) drawCaption(canvas, layer.caption, !layer.album.isEmpty(), alpha, width, height);
+        if (!layer.album.isEmpty()) drawAlbum(canvas, layer.album, alpha, width, height);
     }
 
     /** The photo scaled to cover the screen, cropped around focusY: 0 keeps the top, 50 the middle. */
@@ -207,13 +212,13 @@ final class SlideshowView extends View implements Native.Display {
     }
 
     /** Bottom right, like the HTML renderer: 2.6% of the short side, 3% in from the edges, with a soft shadow. */
-    private void drawCaption(Canvas canvas, String caption, int alpha, int width, int height) {
+    private void drawCaption(Canvas canvas, String caption, boolean albumBelow, int alpha, int width, int height) {
         float unit = Math.min(width, height) / 100f;
         captionPaint.setTextSize(2.6f * unit);
         captionPaint.setShadowLayer(1.5f * unit, 0, 0, Color.BLACK);
         captionPaint.setAlpha((int) (alpha * 0.85f));
         float textWidth = captionPaint.measureText(caption);
-        canvas.drawText(caption, width - 3 * unit - textWidth, height - 3 * unit - captionPaint.descent(), captionPaint);
+        canvas.drawText(caption, width - 3 * unit - textWidth, height - 3 * unit - captionPaint.descent() - (albumBelow ? 3.8f * unit : 0), captionPaint);
     }
 
     /**
@@ -290,6 +295,58 @@ final class SlideshowView extends View implements Native.Display {
             x += weatherPaint.measureText(current.condition) + 1.6f * unit;
         }
         if (!current.temperature.isEmpty()) canvas.drawText(current.temperature, x, baseline, weatherPaint);
+    }
+
+    /**
+     * The album's name, bottom right, on the bottom line, below the date caption (which moves up one line to make room).
+     * Its width stops short of the clock and weather, and a longer name ends in an ellipsis, so the two never meet.
+     */
+    private void drawAlbum(Canvas canvas, String album, int alpha, int width, int height) {
+        float unit = Math.min(width, height) / 100f;
+        float margin = 3 * unit;
+        float clear = hudRight(width, height);
+        float left = clear > 0 ? clear + 4 * unit : margin;
+        float available = width - margin - left;
+        // Beside a wide clock on a narrow screen there may be no room worth using.
+        if (available < 12 * unit) return;
+        albumPaint.setTextSize(2.8f * unit);
+        albumPaint.setShadowLayer(1.5f * unit, 0, 0, Color.BLACK);
+        albumPaint.setAlpha((int) (alpha * 0.9f));
+        CharSequence text = TextUtils.ellipsize(album, albumPaint, available, TextUtils.TruncateAt.END);
+        float textWidth = albumPaint.measureText(text, 0, text.length());
+        float baseline = height - 3 * unit - albumPaint.descent();
+        canvas.drawText(text, 0, text.length(), width - margin - textWidth, baseline, albumPaint);
+    }
+
+    /** How far from the left edge the clock and weather reach, or 0 when none show. Measured the way drawHud draws them. */
+    private float hudRight(int width, int height) {
+        Hud current = hud;
+        if (current.isEmpty()) return 0;
+        float unit = Math.min(width, height) / 100f;
+        float right = 3 * unit;
+        if (current.clock == 0) return right + weatherWidth(current, unit);
+        long now = System.currentTimeMillis();
+        java.util.TimeZone zone = java.util.TimeZone.getDefault();
+        java.util.Locale locale = java.util.Locale.getDefault();
+        String[] time = Hud.time(now, current.clock, zone, locale);
+        timePaint.setTextSize(12 * unit);
+        markerPaint.setTextSize(3.8f * unit);
+        datePaint.setTextSize(3.8f * unit);
+        float clock = 3 * unit + timePaint.measureText(time[0]);
+        if (!time[1].isEmpty()) clock += unit + markerPaint.measureText(time[1]);
+        if (current.hasWeather()) clock += 3 * unit + weatherWidth(current, unit);
+        return Math.max(clock, 3 * unit + datePaint.measureText(Hud.date(now, zone, locale)));
+    }
+
+    /** The width drawWeather uses: the icon, or the condition in words, then the temperature. */
+    private float weatherWidth(Hud current, float unit) {
+        weatherPaint.setTextSize(5 * unit);
+        float size = 6 * unit, wide = 0;
+        Path icon = current.icon.isEmpty() ? null : theme.iconPath(current.icon);
+        if (icon != null) wide += size + 1.2f * unit;
+        else if (!current.condition.isEmpty()) wide += weatherPaint.measureText(current.condition) + 1.6f * unit;
+        if (!current.temperature.isEmpty()) wide += weatherPaint.measureText(current.temperature);
+        return wide;
     }
 
     private void drawMessage(Canvas canvas, Native.Scene message, int width, int height) {
