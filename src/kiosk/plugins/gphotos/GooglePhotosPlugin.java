@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package kiosk.plugins.gphotos;
 
+import java.io.File;
 import java.io.IOException;
 import java.text.DateFormat;
 import java.text.SimpleDateFormat;
@@ -41,6 +42,10 @@ public final class GooglePhotosPlugin implements KioskPlugin {
     static final String REDUCE_QUALITY = "Reduce quality (keep resolution)";
     static final String DATE_MONTH = "Month and year";
     static final String DATE_FULL = "Full date";
+    static final String CLOCK_12 = "12 hour";
+    static final String CLOCK_24 = "24 hour";
+    private static final String ENTITY_EVENT = "ks.ha.entity.";
+    private static final java.util.regex.Pattern ENTITY_ID = java.util.regex.Pattern.compile("[a-z0-9_]+\\.[a-z0-9_]+");
 
     /** The validated settings that matter to the worker. */
     static final class Config {
@@ -61,11 +66,28 @@ public final class GooglePhotosPlugin implements KioskPlugin {
         final int focusY;
         final String background;
         final String date;
+        /** Show the name of the album a photo is in, when the service gives one. */
+        final boolean showAlbum;
         final int maxSize;
         final boolean reduceQuality;
+        /** Keep Ente photos on the kiosk so they download once. On unless the setting says otherwise. */
+        final boolean keepEntePhotos;
+
+        /** The links typed into the Shared albums list, one per row, as one string. */
+        static String albumRows(List<?> rows) {
+            StringBuilder joined = new StringBuilder();
+            for (Object row : rows) {
+                if (!(row instanceof Map)) continue;
+                Object link = ((Map<?, ?>) row).get("link");
+                if (link instanceof String) joined.append(' ').append(link);
+            }
+            return joined.toString();
+        }
 
         Config(Map<String, Object> settings) {
-            links = String.join(" ", Album.links(string(settings.get("albumLinks"), "")));
+            Object rows = settings.get("albums");
+            links = String.join(" ", Album.links((rows instanceof List ? albumRows((List<?>) rows) : "")
+                    + " " + string(settings.get("albumLinks"), "")));
             refreshMs = Math.round(number(settings.get("refreshHours"), 6, 1, 168) * 60 * MINUTE);
             matchOrientation = Boolean.TRUE.equals(settings.get("matchOrientation"));
             intervalMs = Math.round(number(settings.get("interval"), 30, 5, 3600) * 1000);
@@ -82,8 +104,10 @@ public final class GooglePhotosPlugin implements KioskPlugin {
             background = string(settings.get("backgroundColor"), "#000000");
             Object dates = settings.get("dateCaption");
             date = DATE_MONTH.equals(dates) || DATE_FULL.equals(dates) ? (String) dates : "";
+            showAlbum = Boolean.TRUE.equals(settings.get("showAlbumName"));
             maxSize = "1280 px".equals(settings.get("maxSize")) ? 1280 : "2560 px".equals(settings.get("maxSize")) ? 2560 : 1920;
             reduceQuality = REDUCE_QUALITY.equals(settings.get("oversize"));
+            keepEntePhotos = !Boolean.FALSE.equals(settings.get("keepEntePhotos"));
         }
 
         Slides.Style style() {
@@ -97,7 +121,7 @@ public final class GooglePhotosPlugin implements KioskPlugin {
 
         private String key() {
             return links + "|" + refreshMs + "|" + matchOrientation + "|" + intervalMs + "|" + shuffle + "|" + fadeSeconds + "|" + zoom + "|"
-                + zoomAmount + "|" + focusY + "|" + background + "|" + date + "|" + sizing();
+                + zoomAmount + "|" + focusY + "|" + background + "|" + date + "|" + showAlbum + "|" + sizing() + "|" + keepEntePhotos;
         }
 
         @Override public boolean equals(Object other) { return other instanceof Config && key().equals(((Config) other).key()); }
@@ -153,22 +177,42 @@ public final class GooglePhotosPlugin implements KioskPlugin {
     private String lastDocument;
     private int failures;
 
+    // The clock and weather. Callbacks and the worker both touch them, so they are guarded by hudLock.
+    private final Object hudLock = new Object();
+    private int clockFormat;
+    private String unitChoice = Weather.SAME_UNIT;
+    /** The weather entity being followed, or empty, and the latest snapshot of it. */
+    private String followed = "";
+    private Map<String, Object> weatherState;
+    private volatile String hudNote = "";
+    // The last album status, so the weather line can be refreshed without waiting for the next album update.
+    private volatile String albumStatus;
+    private volatile boolean albumStatusError;
+
+    /** Where Ente photos are kept, or null to keep none, as in tests. */
+    private final File enteCacheDir;
     private final Native.Decoder decoder;
     /** The native screensaver's scenes. Used only when Kiosk Satellite accepted the native renderer. */
     private final Native.Screen screen = new Native.Screen();
     /** True when Kiosk Satellite draws the native screensaver, false for the HTML pages of older versions. */
     private volatile boolean nativeMode;
 
-    public GooglePhotosPlugin() { this(new Http.Default(), new AndroidShrinker(), new AndroidDecoder()); }
+    /** On Android the temporary folder is the app's private cache, which Android may also clear when space runs low. */
+    public GooglePhotosPlugin() {
+        this(new Http.Default(), new AndroidShrinker(), new AndroidDecoder(), new File(System.getProperty("java.io.tmpdir", "."), "shared-album-ente"));
+    }
 
     GooglePhotosPlugin(Http http) { this(http, new AndroidShrinker(), new AndroidDecoder()); }
 
     GooglePhotosPlugin(Http http, Shrinker shrinker) { this(http, shrinker, new AndroidDecoder()); }
 
-    GooglePhotosPlugin(Http http, Shrinker shrinker, Native.Decoder decoder) {
+    GooglePhotosPlugin(Http http, Shrinker shrinker, Native.Decoder decoder) { this(http, shrinker, decoder, null); }
+
+    GooglePhotosPlugin(Http http, Shrinker shrinker, Native.Decoder decoder, File enteCacheDir) {
         this.http = http;
         this.sources = new Sources(http, shrinker);
         this.decoder = decoder;
+        this.enteCacheDir = enteCacheDir;
     }
 
     @Override
@@ -224,9 +268,20 @@ public final class GooglePhotosPlugin implements KioskPlugin {
 
     @Override
     public void configure(Map<String, Object> settings) {
+        // The clock and weather change without loading photos again.
+        applyHud(settings);
         Config next = new Config(settings);
         if (next.equals(config)) return;
         config = next;
+        // Worker thread only touches the cache, so a change goes through it too.
+        ScheduledExecutorService running = worker;
+        if (running != null && enteCacheDir != null) {
+            final boolean keep = next.keepEntePhotos;
+            running.execute(() -> {
+                if (!keep) EnteCache.clear(enteCacheDir);
+                sources.useEnteCache(keep ? enteCacheDir : null);
+            });
+        }
         schedule(0, false);
     }
 
@@ -255,6 +310,8 @@ public final class GooglePhotosPlugin implements KioskPlugin {
             Object shown = payload.get("view");
             view = shown instanceof String ? (String) shown : null;
             update();
+        } else if (event.startsWith(ENTITY_EVENT)) {
+            entityChanged(event.substring(ENTITY_EVENT.length()), payload);
         } else if ("ks.screen.state".equals(event)) {
             boolean on = !Boolean.FALSE.equals(payload.get("on"));
             if (on == screenOn) return;
@@ -262,6 +319,73 @@ public final class GooglePhotosPlugin implements KioskPlugin {
             if (!on) cancel();
             else if (active) schedule(0, true);
         }
+    }
+
+    /** Reads the clock and weather settings, follows the chosen Home Assistant weather entity and draws the result. */
+    private void applyHud(Map<String, Object> settings) {
+        synchronized (hudLock) {
+            Object format = settings.get("clock");
+            clockFormat = CLOCK_12.equals(format) ? 12 : CLOCK_24.equals(format) ? 24 : 0;
+            String next = entityId(settings.get("weatherEntity"));
+            unitChoice = settings.get("temperatureUnit") instanceof String ? (String) settings.get("temperatureUnit") : Weather.SAME_UNIT;
+            PluginHost h = host;
+            if (!next.equals(followed)) {
+                try {
+                    if (h != null && !followed.isEmpty()) h.unsubscribe("ha.entity." + followed);
+                } catch (RuntimeException unavailable) {
+                    // The host forgets subscriptions itself.
+                }
+                followed = "";
+                weatherState = null;
+                try {
+                    if (h != null && !next.isEmpty()) h.subscribe("ha.entity." + next);
+                    followed = next;
+                } catch (RuntimeException unavailable) {
+                    if (h != null) h.log("Cannot follow " + next + ": " + unavailable.getMessage());
+                }
+            }
+            publishHud();
+        }
+    }
+
+    private void entityChanged(String id, Map<String, Object> payload) {
+        synchronized (hudLock) {
+            if (!id.equals(followed)) return;
+            weatherState = payload;
+            publishHud();
+        }
+    }
+
+    /** Caller holds hudLock. */
+    private void publishHud() {
+        Hud hud = Weather.hud(clockFormat, weatherState, unitChoice);
+        // Older Kiosk Satellite versions show an HTML page, which has no place for them.
+        hudNote = !nativeMode && !hud.isEmpty() ? "The time and weather need Kiosk Satellite 2026.10.35 or later." : weatherNote(hud);
+        screen.hud(hud);
+        // Show what the weather is doing on the plugin's page, since nothing on the screensaver explains a gap.
+        String base = albumStatus;
+        if (base != null) status(base, albumStatusError);
+    }
+
+    /** What the plugin page says about the weather, so a missing one can be told from one not set up. Caller holds hudLock. */
+    private String weatherNote(Hud hud) {
+        if (followed.isEmpty()) return "";
+        Map<String, Object> snapshot = weatherState;
+        if (snapshot == null) return "Weather: waiting for Home Assistant to report " + followed + ".";
+        Object status = snapshot.get("status"), state = snapshot.get("state");
+        if ("missing".equals(status)) return "Weather: " + followed + " was not found in Home Assistant.";
+        if ("disconnected".equals(status) || "connecting".equals(status) || "not_configured".equals(status)) {
+            return "Weather: Kiosk Satellite is not connected to Home Assistant (" + status + ").";
+        }
+        if (!"available".equals(status) || !(state instanceof String) || state.equals("unavailable") || state.equals("unknown")) {
+            return "Weather: " + followed + " is " + (state instanceof String && !((String) state).isEmpty() ? state : status) + ".";
+        }
+        return "Weather: " + (hud.condition.isEmpty() ? "" : hud.condition) + (hud.temperature.isEmpty() ? "" : ", " + hud.temperature)
+            + (hud.temperature.isEmpty() ? " (no temperature from " + followed + ")." : ".");
+    }
+
+    private static String entityId(Object value) {
+        return value instanceof String && ENTITY_ID.matcher((String) value).matches() ? (String) value : "";
     }
 
     /** Cycles only while this mode is on screen, not while another screensaver mode runs. */
@@ -431,7 +555,7 @@ public final class GooglePhotosPlugin implements KioskPlugin {
     }
 
     private Native.Layer layer(Native.Picture picture, long start, Config c) {
-        return new Native.Layer(picture, fitFor(picture.photo, c), caption(picture.photo, c), start);
+        return new Native.Layer(picture, fitFor(picture.photo, c), caption(picture.photo, c), c.showAlbum ? picture.photo.album : "", start);
     }
 
     /** A setup, loading or error message in place of photos. */
@@ -621,6 +745,10 @@ public final class GooglePhotosPlugin implements KioskPlugin {
     private void status(String message, boolean error) {
         PluginHost h = host;
         if (h == null || stopped) return;
+        albumStatus = message;
+        albumStatusError = error;
+        String note = hudNote;
+        if (!note.isEmpty()) message += " " + note;
         try {
             h.status(message.length() > 1000 ? message.substring(0, 1000) : message, error);
         } catch (RuntimeException ignored) {

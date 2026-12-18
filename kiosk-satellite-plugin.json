@@ -6,7 +6,7 @@
   "apiVersion": 1,
   "minAndroidSdk": 24,
   "entryClass": "kiosk.plugins.gphotos.GooglePhotosPlugin",
-  "description": "Turn shared photo albums into your Kiosk Satellite screensaver: Google Photos, OneDrive, iCloud, Dropbox, Amazon Photos, Flickr, Nextcloud and Synology Photos. Paste one or more album links and choose Shared Albums under Screensaver mode. Photos play in random order with smooth crossfades, separate crop settings for horizontal and vertical photos, optional slow zoom and date captions. No sign-in needed.",
+  "description": "Turn shared photo albums into your Kiosk Satellite screensaver: Google Photos, OneDrive, iCloud, Dropbox, Amazon Photos, Flickr, Ente Photos, Nextcloud and Synology Photos. Paste one or more album links and choose Shared Albums under Screensaver mode. Photos play in random order with smooth crossfades, separate crop settings for horizontal and vertical photos, optional slow zoom and date captions. No sign-in needed.",
   "author": "Coffmad",
   "license": "Apache-2.0",
   "icon": "icon.png",
@@ -16,12 +16,26 @@
   ],
   "settings": [
     {
+      "key": "albums",
+      "type": "list",
+      "title": "Shared albums",
+      "default": [],
+      "group": "Album",
+      "addTitle": "Add album",
+      "maxItems": 32,
+      "row": { "title": "link" },
+      "fields": [
+        { "key": "link", "type": "string", "title": "Share link", "required": true }
+      ],
+      "description": "One row per album: tap Add album and paste its share link. Works with Google Photos, OneDrive (Anyone with the link), iCloud (Public Website on), Dropbox, Amazon Photos, Flickr, Ente Photos, Nextcloud, ownCloud and Synology Photos. Links must be public, with no password."
+    },
+    {
       "key": "albumLinks",
       "type": "string",
-      "title": "Shared album links",
+      "title": "More album links (optional)",
       "default": "",
       "group": "Album",
-      "description": "Paste a share link, or several separated by spaces to mix albums. Works with Google Photos, OneDrive (Anyone with the link), iCloud (Public Website on), Dropbox, Amazon Photos, Flickr, Nextcloud or ownCloud and Synology Photos. Links must be public, with no password. Work or school OneDrive is not supported."
+      "description": "Links saved here before the list existed keep working. Each link adds to the Shared albums above. This field holds at most 512 characters, so use the list for long links."
     },
     {
       "key": "refreshHours",
@@ -42,6 +56,14 @@
       "default": false,
       "group": "Album",
       "description": "Show vertical photos only on a portrait screen and horizontal photos only on a landscape screen. Square photos show on both. If no photo matches, every photo shows."
+    },
+    {
+      "key": "keepEntePhotos",
+      "type": "boolean",
+      "title": "Keep Ente photos on this kiosk",
+      "default": true,
+      "group": "Album",
+      "description": "Ente only offers a small thumbnail or the whole original, so without this every photo downloads again each time it comes round. On, each photo is saved once, shrunk to your screen, in Kiosk Satellite's private storage (up to 200 MB). It is decrypted, so turn this off if you would rather not keep copies. Off deletes them."
     },
     {
       "key": "interval",
@@ -190,6 +212,14 @@
       "description": "A small caption in the bottom right corner."
     },
     {
+      "key": "showAlbumName",
+      "type": "boolean",
+      "title": "Show album name",
+      "default": false,
+      "group": "Display",
+      "description": "The name of the album a photo is in, at the bottom right, below the date. Long names are shortened to fit beside the clock. Only Ente and iCloud albums have a name to show. Needs Kiosk Satellite 2026.10.35 or later."
+    },
+    {
       "key": "maxSize",
       "type": "select",
       "title": "Maximum photo size",
@@ -213,6 +243,43 @@
       ],
       "group": "Display",
       "description": "Only for Kiosk Satellite versions before 2026.10.35, whose plugin screensavers are web pages limited to 512 KB. Newer versions show every photo at full quality and ignore this setting. Cut transition also makes it rare."
+    },
+    {
+      "key": "clock",
+      "type": "select",
+      "title": "Show time",
+      "default": "Off",
+      "options": [
+        "Off",
+        "12 hour",
+        "24 hour"
+      ],
+      "group": "Clock and weather",
+      "description": "A large clock in the lower left corner. It uses the kiosk's own clock and time zone, so it needs no internet connection and no Home Assistant."
+    },
+    {
+      "key": "weatherEntity",
+      "type": "entity",
+      "title": "Weather",
+      "default": "",
+      "domains": [
+        "weather"
+      ],
+      "group": "Clock and weather",
+      "description": "A Home Assistant weather entity, such as weather.home. Shows the current outdoor condition as an icon, with the outdoor temperature, below the time. Leave empty to hide."
+    },
+    {
+      "key": "temperatureUnit",
+      "type": "select",
+      "title": "Temperature unit",
+      "default": "Same as Home Assistant",
+      "options": [
+        "Same as Home Assistant",
+        "Fahrenheit",
+        "Celsius"
+      ],
+      "group": "Clock and weather",
+      "description": "Converts the temperature when Home Assistant reports the other unit. If Home Assistant does not say which unit it uses, the number is shown as it is, with this unit."
     }
   ],
   "commands": [
@@ -237,6 +304,9 @@
     },
     {
       "title": "Display"
+    },
+    {
+      "title": "Clock and weather"
     }
   ]
 }

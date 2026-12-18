@@ -32,15 +32,25 @@ interface Http {
         final byte[] body;
         /** name=value pairs from every Set-Cookie header along the way, for services that need a session. */
         final List<String> cookies;
+        /** The final response's headers, by lower case name, first value only. */
+        final Map<String, String> headers;
 
         Response(int status, String url, byte[] body) { this(status, url, body, Collections.<String>emptyList()); }
 
         Response(int status, String url, byte[] body, List<String> cookies) {
+            this(status, url, body, cookies, Collections.<String, String>emptyMap());
+        }
+
+        Response(int status, String url, byte[] body, List<String> cookies, Map<String, String> headers) {
             this.status = status;
             this.url = url;
             this.body = body;
             this.cookies = cookies;
+            this.headers = headers;
         }
+
+        /** A response header's value, or null. */
+        String header(String name) { return headers.get(name.toLowerCase(Locale.ROOT)); }
 
         String text() { return new String(body, StandardCharsets.UTF_8); }
 
@@ -146,7 +156,11 @@ interface Http {
                     // Some services compress replies even unasked. Android removes the header when it decompresses itself.
                     if (stream != null && "gzip".equalsIgnoreCase(connection.getContentEncoding())) stream = new GZIPInputStream(stream);
                     byte[] bytes = stream == null ? new byte[0] : read(stream, maxBytes);
-                    return new Response(status, url.toString(), bytes, cookies);
+                    Map<String, String> received = new java.util.HashMap<>();
+                    for (Map.Entry<String, List<String>> field : connection.getHeaderFields().entrySet()) {
+                        if (field.getKey() != null && !field.getValue().isEmpty()) received.put(field.getKey().toLowerCase(Locale.ROOT), field.getValue().get(0));
+                    }
+                    return new Response(status, url.toString(), bytes, cookies, received);
                 } finally {
                     active = null;
                     connection.disconnect();

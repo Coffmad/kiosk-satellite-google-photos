@@ -113,8 +113,9 @@ public final class NativeTest {
     }
 
     /** Records scenes as a view would receive them. */
-    static final class Recorder implements Native.Display {
+    static class Recorder implements Native.Display {
         final List<Native.Scene> scenes = new CopyOnWriteArrayList<>();
+        final List<Hud> hudSeen = new CopyOnWriteArrayList<>();
         @Override public void show(Native.Scene scene) { scenes.add(scene); }
         Native.Scene last() { return scenes.isEmpty() ? null : scenes.get(scenes.size() - 1); }
     }

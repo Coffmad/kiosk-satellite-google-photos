@@ -43,12 +43,17 @@ final class Native {
         final Picture picture;
         final Slides.Fit fit;
         final String caption;
+        /** The album's name when the person asked for it to show, or empty. */
+        final String album;
         final long start;
 
-        Layer(Picture picture, Slides.Fit fit, String caption, long start) {
+        Layer(Picture picture, Slides.Fit fit, String caption, long start) { this(picture, fit, caption, "", start); }
+
+        Layer(Picture picture, Slides.Fit fit, String caption, String album, long start) {
             this.picture = picture;
             this.fit = fit;
             this.caption = caption == null ? "" : caption;
+            this.album = album == null ? "" : album;
             this.start = start;
         }
     }
@@ -90,22 +95,34 @@ final class Native {
     /** A view on screen that draws scenes. Called from the worker, so implementations hand over to the main thread. */
     interface Display {
         void show(Scene scene);
+
+        /** The time and weather drawn over the photos. Called from the worker, like show. */
+        default void hud(Hud hud) {}
     }
 
     /** Keeps the latest scene and passes it to every view on display, including ones created later. Thread safe. */
     static final class Screen {
         private final List<Display> displays = new CopyOnWriteArrayList<>();
         private volatile Scene scene;
+        private volatile Hud hud = Hud.NONE;
 
         void show(Scene next) {
             scene = next;
             for (Display display : displays) display.show(next);
         }
 
+        void hud(Hud next) {
+            hud = next;
+            for (Display display : displays) display.hud(next);
+        }
+
         Scene scene() { return scene; }
+
+        Hud hud() { return hud; }
 
         void attach(Display display) {
             displays.add(display);
+            display.hud(hud);
             Scene current = scene;
             if (current != null) display.show(current);
         }
