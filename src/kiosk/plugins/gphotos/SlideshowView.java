@@ -8,10 +8,12 @@ import android.graphics.Color;
 import android.graphics.ColorMatrix;
 import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RectF;
 import android.text.Layout;
 import android.text.StaticLayout;
 import android.text.TextPaint;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import me.jxl.kiosk.plugins.KsTheme;
@@ -21,9 +23,19 @@ import me.jxl.kiosk.plugins.OverlayFactory;
  * Draws native screensaver scenes: each photo filled or fitted, over its blurred copy or a plain color, slowly
  * zooming and fading in over the one before. Timing comes from the scene, so a view created halfway through a
  * photo, such as when the screensaver starts, shows it exactly as far along as it is. A video plays in a child view
- * placed exactly over its still frame.
+ * placed exactly over its still frame, with a button and a slider for its sound when Kiosk Satellite hands touches over.
  */
 final class SlideshowView extends ViewGroup implements Native.Display {
+    /** Width of the sound button, in hundredths of the short side. */
+    private static final float BUTTON = 9;
+    /** Height of the volume slider above the button, the gap between them, and the slider's track inset. */
+    private static final float SLIDER = 38;
+    private static final float GAP = 2;
+    private static final float INSET = 4.5f;
+
+    /** What the finger went down on. */
+    private enum Touch { NONE, OUTSIDE, BUTTON, SLIDER }
+
     private final Paint photoPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
     private final Paint blurPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final Paint fillPaint = new Paint();
@@ -40,9 +52,23 @@ final class SlideshowView extends ViewGroup implements Native.Display {
     /** The frame a video stopped at, which the next photo fades from in place of the still frame. */
     private Bitmap lastFrame;
     private Native.Video lastFrameOf;
+    /** Closes the screensaver, or null when Kiosk Satellite keeps the touches and there is no sound button. */
+    private final Runnable close;
+    private final Paint buttonPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint wavePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path speaker = new Path();
+    private final Native.Screen screen;
+    private Touch touch = Touch.NONE;
+    /** The volume before a drag, restored when the drag ends in silence, which mutes instead. */
+    private float volumeBefore;
 
-    SlideshowView(Context context, KsTheme theme) {
+    SlideshowView(Context context, KsTheme theme, Native.Screen screen, Runnable close) {
         super(context);
+        this.screen = screen;
+        this.close = close;
+        wavePaint.setStyle(Paint.Style.STROKE);
+        wavePaint.setStrokeCap(Paint.Cap.ROUND);
+        wavePaint.setColor(Color.WHITE);
         setWillNotDraw(false);
         this.theme = theme;
         // The blurred copy is darkened to half brightness, like the HTML renderer's brightness(.5).
@@ -97,7 +123,12 @@ final class SlideshowView extends ViewGroup implements Native.Display {
         if (wanted != null && video == null) {
             Slides.Style style = scene.style;
             long fade = scene.previous != null && style.crossfade ? Math.round(style.fadeSeconds * 1000) : 0;
-            video = new VideoView(getContext(), wanted, scene.fadeStart + fade);
+            // Every video starts with the sound the setting asks for. The button changes only the one on screen.
+            // The volume carries over, but without a slider to change it a video plays at the tablet's volume.
+            video = new VideoView(getContext(), wanted, scene.fadeStart + fade, close == null ? 1 : screen.volume());
+            // A finger still down belonged to the video before.
+            if (touch == Touch.SLIDER) endSlide();
+            if (touch != Touch.OUTSIDE) touch = Touch.NONE;
             video.setWindowVisible(visible);
             addView(video);
         }
@@ -159,10 +190,131 @@ final class SlideshowView extends ViewGroup implements Native.Display {
     protected void dispatchDraw(Canvas canvas) {
         super.dispatchDraw(canvas);
         Native.Scene current = scene;
-        if (failed || current == null || current.current == null || current.current.video == null
-            || current.current.caption.isEmpty()) return;
-        drawCaption(canvas, current.current.caption, (int) Math.round(255 * faded(current, System.currentTimeMillis())),
-            getWidth(), getHeight());
+        if (failed || current == null || current.current == null || current.current.video == null) return;
+        if (!current.current.caption.isEmpty()) {
+            drawCaption(canvas, current.current, (int) Math.round(255 * faded(current, System.currentTimeMillis())), getWidth(), getHeight());
+        }
+        if (buttonShown()) drawButton(canvas);
+        if (sliderShown()) drawSlider(canvas);
+    }
+
+    private boolean buttonShown() { return close != null && video != null && video.audible(); }
+
+    /** The slider shows above the button while the sound is on. */
+    private boolean sliderShown() { return buttonShown() && video.sound(); }
+
+    /** A hundredth of the screen's short side. */
+    private float unit() { return Math.min(getWidth(), getHeight()) / 100f; }
+
+    /** The sound button, bottom right: a speaker with waves, or crossed out while muted. */
+    private void drawButton(Canvas canvas) {
+        float unit = unit(), radius = BUTTON / 2 * unit;
+        float x = getWidth() - 3 * unit - radius, y = getHeight() - 3 * unit - radius, s = radius / 12;
+        buttonPaint.setColor(touch == Touch.BUTTON ? 0xB3000000 : 0x80000000);
+        canvas.drawCircle(x, y, radius, buttonPaint);
+        speaker.rewind();
+        speaker.moveTo(x - 6.5f * s, y - 2 * s);
+        speaker.lineTo(x - 4 * s, y - 2 * s);
+        speaker.lineTo(x - 0.5f * s, y - 5.5f * s);
+        speaker.lineTo(x - 0.5f * s, y + 5.5f * s);
+        speaker.lineTo(x - 4 * s, y + 2 * s);
+        speaker.lineTo(x - 6.5f * s, y + 2 * s);
+        speaker.close();
+        buttonPaint.setColor(Color.WHITE);
+        canvas.drawPath(speaker, buttonPaint);
+        wavePaint.setStrokeWidth(1.3f * s);
+        if (video.sound() && screen.volume() > 0) {
+            for (float r = 3; r <= 6; r += 3) {
+                canvas.drawArc(x + (0.5f - r) * s, y - r * s, x + (0.5f + r) * s, y + r * s, -45, 90, false, wavePaint);
+            }
+        } else {
+            canvas.drawLine(x + 2.5f * s, y - 2.2f * s, x + 6.9f * s, y + 2.2f * s, wavePaint);
+            canvas.drawLine(x + 2.5f * s, y + 2.2f * s, x + 6.9f * s, y - 2.2f * s, wavePaint);
+        }
+    }
+
+    /** Bottom of the slider's panel. */
+    private float sliderBottom() { return getHeight() - (3 + BUTTON + GAP) * unit(); }
+
+    /** A rounded panel as wide as the button, with a track filled up to the volume and a knob on it. */
+    private void drawSlider(Canvas canvas) {
+        float unit = unit(), radius = BUTTON / 2 * unit, x = getWidth() - 3 * unit - radius;
+        float bottom = sliderBottom(), top = bottom - SLIDER * unit;
+        buttonPaint.setColor(touch == Touch.SLIDER ? 0xB3000000 : 0x80000000);
+        canvas.drawRoundRect(x - radius, top, x + radius, bottom, radius, radius, buttonPaint);
+        float low = bottom - INSET * unit, high = top + INSET * unit, knob = low + (high - low) * screen.volume();
+        wavePaint.setStrokeWidth(0.9f * unit);
+        wavePaint.setAlpha(90);
+        canvas.drawLine(x, low, x, high, wavePaint);
+        wavePaint.setAlpha(255);
+        canvas.drawLine(x, low, x, knob, wavePaint);
+        buttonPaint.setColor(Color.WHITE);
+        canvas.drawCircle(x, knob, 1.9f * unit, buttonPaint);
+    }
+
+    private boolean onSlider(MotionEvent event) {
+        float unit = unit();
+        return sliderShown() && event.getX() >= getWidth() - (BUTTON + 6) * unit && !onButton(event)
+            && event.getY() >= sliderBottom() - (SLIDER + 3) * unit;
+    }
+
+    private void slide(MotionEvent event) {
+        if (!sliderShown()) return;
+        float unit = unit(), low = sliderBottom() - INSET * unit, length = (SLIDER - 2 * INSET) * unit;
+        screen.setVolume((low - event.getY()) / length);
+        video.setVolume(screen.volume());
+    }
+
+    /** A drag down to silence mutes, and the next unmute returns to the volume from before. */
+    private void endSlide() {
+        if (screen.volume() > 0) return;
+        screen.setVolume(volumeBefore);
+        if (video == null) return;
+        video.setSound(false);
+        video.setVolume(volumeBefore);
+    }
+
+    /** The button, and the corner around it, so that a near miss does not close the screensaver. */
+    private boolean onButton(MotionEvent event) {
+        float unit = unit();
+        return buttonShown() && event.getX() >= getWidth() - (BUTTON + 6) * unit
+            && event.getY() >= getHeight() - (3 + BUTTON + GAP / 2) * unit;
+    }
+
+    /** With touches handed over, the button and the slider change the sound and a touch anywhere else closes the screensaver. */
+    @Override
+    public boolean onTouchEvent(MotionEvent event) {
+        if (close == null) return super.onTouchEvent(event);
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                touch = onButton(event) ? Touch.BUTTON : onSlider(event) ? Touch.SLIDER : Touch.OUTSIDE;
+                if (touch == Touch.SLIDER) {
+                    volumeBefore = screen.volume();
+                    slide(event);
+                }
+                invalidate();
+                return true;
+            case MotionEvent.ACTION_MOVE:
+                if (touch == Touch.SLIDER) {
+                    slide(event);
+                    invalidate();
+                }
+                return true;
+            case MotionEvent.ACTION_UP:
+                if (touch == Touch.OUTSIDE) close.run();
+                else if (touch == Touch.BUTTON && onButton(event)) video.setSound(!video.sound());
+                else if (touch == Touch.SLIDER) endSlide();
+                touch = Touch.NONE;
+                invalidate();
+                return true;
+            case MotionEvent.ACTION_CANCEL:
+                if (touch == Touch.SLIDER) endSlide();
+                touch = Touch.NONE;
+                invalidate();
+                return true;
+            default:
+                return true;
+        }
     }
 
     /** How far the current photo has faded in, 0 to 1. */
@@ -253,7 +405,7 @@ final class SlideshowView extends ViewGroup implements Native.Display {
         canvas.restore();
         // The current video's caption is drawn over the video instead.
         boolean overVideo = layer.video != null && scene != null && layer == scene.current;
-        if (!layer.caption.isEmpty() && !overVideo) drawCaption(canvas, layer.caption, alpha, width, height);
+        if (!layer.caption.isEmpty() && !overVideo) drawCaption(canvas, layer, alpha, width, height);
     }
 
     /** Sets rect to where the photo goes on screen. */
@@ -280,13 +432,16 @@ final class SlideshowView extends ViewGroup implements Native.Display {
     }
 
     /** Bottom right, like the HTML renderer: 2.6% of the short side, 3% in from the edges, with a soft shadow. */
-    private void drawCaption(Canvas canvas, String caption, int alpha, int width, int height) {
+    private void drawCaption(Canvas canvas, Native.Layer layer, int alpha, int width, int height) {
+        String caption = layer.caption;
         float unit = Math.min(width, height) / 100f;
         captionPaint.setTextSize(2.6f * unit);
         captionPaint.setShadowLayer(1.5f * unit, 0, 0, Color.BLACK);
         captionPaint.setAlpha((int) (alpha * 0.85f));
         float textWidth = captionPaint.measureText(caption);
-        canvas.drawText(caption, width - 3 * unit - textWidth, height - 3 * unit - captionPaint.descent(), captionPaint);
+        // A video's caption leaves the corner to the sound button.
+        float right = 3 * unit + (close != null && layer.video != null ? (BUTTON + 2) * unit : 0);
+        canvas.drawText(caption, width - right - textWidth, height - 3 * unit - captionPaint.descent(), captionPaint);
     }
 
     private void drawMessage(Canvas canvas, Native.Scene message, int width, int height) {
@@ -326,10 +481,16 @@ final class SlideshowView extends ViewGroup implements Native.Display {
     static final class Factory implements OverlayFactory {
         private final Native.Screen screen;
 
-        Factory(Native.Screen screen) { this.screen = screen; }
+        private final Runnable close;
+
+        /** Close ends the screensaver, for a view that gets every touch, or null for one that gets none. */
+        Factory(Native.Screen screen, Runnable close) {
+            this.screen = screen;
+            this.close = close;
+        }
 
         @Override public View create(Context context, KsTheme theme) {
-            SlideshowView view = new SlideshowView(context, theme);
+            SlideshowView view = new SlideshowView(context, theme, screen, close);
             screen.attach(view);
             return view;
         }

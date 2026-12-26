@@ -12,7 +12,8 @@
   "icon": "icon.png",
   "capabilities": [
     "screensaver",
-    "host.read"
+    "host.read",
+    "host.control"
   ],
   "settings": [
     {

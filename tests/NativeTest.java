@@ -134,6 +134,7 @@ public final class NativeTest {
         fallbackOnOlderHosts();
         videos();
         videoBuffer();
+        touch();
         screenKeepsLatestScene();
         System.out.println("NativeTest passed");
     }
@@ -340,6 +341,39 @@ public final class NativeTest {
         try { broken.read(0, chunk, 0, 1); throw new AssertionError("Read from a failed download"); } catch (IOException expected) {}
     }
 
+    /** A host that hands touches over gets a view that closes the screensaver itself. Others keep the touches. */
+    static void touch() throws Exception {
+        List<String> commands = new CopyOnWriteArrayList<>();
+        Host host = new Host() {
+            @Override public void publishScreensaverView(String key, String title, OverlayFactory factory, boolean touch, boolean alarms, boolean closes) {
+                check(touch && !alarms && closes, "Every touch, no alarms");
+                publishScreensaverView(key, title, factory);
+            }
+            @Override public void executeCommand(String command, Map<String, Object> arguments, CommandCallback callback) {
+                commands.add(command);
+                super.executeCommand(command, arguments, callback);
+            }
+        };
+        java.lang.reflect.Field field = SlideshowView.Factory.class.getDeclaredField("close");
+        field.setAccessible(true);
+        GooglePhotosPlugin plugin = new GooglePhotosPlugin(new FakeHttp(), new SourcesTest.FakeShrinker(), new FakeDecoder());
+        try {
+            plugin.start(host, settings(SHORT));
+            ((Runnable) field.get(host.factory)).run();
+            check(commands.contains("stopScreensaver"), "A touch closes the screensaver: " + commands);
+        } finally {
+            plugin.stop();
+        }
+        Host older = new Host();
+        plugin = new GooglePhotosPlugin(new FakeHttp(), new SourcesTest.FakeShrinker(), new FakeDecoder());
+        try {
+            plugin.start(older, settings(SHORT));
+            check(older.factory != null && field.get(older.factory) == null, "No touches on an older host");
+        } finally {
+            plugin.stop();
+        }
+    }
+
     static void fallbackOnOlderHosts() throws Exception {
         FakeHttp http = new FakeHttp();
         http.imageBytes = 50_000;
@@ -367,6 +401,11 @@ public final class NativeTest {
         screen.detach(late);
         screen.show(Native.Scene.message("Four", ""));
         check(late.scenes.size() == 2 && screen.displays() == 0, "Destroyed views get nothing more");
+        check(screen.volume() == 0.5f, "Half volume at first");
+        screen.setVolume(1.7f);
+        check(screen.volume() == 1, "A drag past the top is full volume");
+        screen.setVolume(-3);
+        check(screen.volume() == 0 && Native.gain(0) == 0 && Native.gain(1) == 1, "A drag past the bottom is silence");
 
         Album.Photo photo = new Album.Photo("p", LH3 + "p", 100, 100, 0);
         Native.Picture a = new Native.Picture(null, null, photo, 100, 100, 50, 50);

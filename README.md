@@ -75,7 +75,7 @@ The plugin subpage shows how many photos were found, or why an album could not b
 | --- | --- |
 | Google Photos videos | **Play**, **Show a still frame** or **Skip**. Default Play |
 | Play each video for at most | 5 seconds to 10 minutes, default 60 seconds. A shorter video plays once to its end |
-| Play video sound | Off by default |
+| Play video sound | Off by default. On Kiosk Satellite 2026.12.34 and later, a button in the bottom right corner of a playing video turns its sound on or off. While the sound is on, a slider above the button sets the volume, within the tablet's own media volume. The next video starts with this setting again, at the same volume. A touch anywhere else closes the screensaver as usual |
 
 **Photo fit and cropping**
 

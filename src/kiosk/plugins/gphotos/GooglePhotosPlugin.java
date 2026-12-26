@@ -215,14 +215,40 @@ public final class GooglePhotosPlugin implements KioskPlugin {
         }
         // Kiosk Satellite 2026.10.35 and later draw a native view, with no page size limit. Older versions refuse it,
         // and the plugin falls back to HTML pages. Either way the mode is listed right away under the same key.
-        try {
-            host.publishScreensaverView(KEY, TITLE, new SlideshowView.Factory(screen));
-            nativeMode = true;
-        } catch (UnsupportedOperationException | LinkageError olderHost) {
-            nativeMode = false;
-        }
+        nativeMode = publishTouchView(host) || publishView(host);
         message("Loading photos...", null);
         configure(settings);
+    }
+
+    /** From 2026.12.34 the view gets every touch, for the sound button on videos, and closes the screensaver itself. */
+    private boolean publishTouchView(PluginHost host) {
+        try {
+            host.publishScreensaverView(KEY, TITLE, new SlideshowView.Factory(screen, this::closeScreensaver), true, false, true);
+            return true;
+        } catch (UnsupportedOperationException | LinkageError olderHost) {
+            return false;
+        }
+    }
+
+    private boolean publishView(PluginHost host) {
+        try {
+            host.publishScreensaverView(KEY, TITLE, new SlideshowView.Factory(screen, null));
+            return true;
+        } catch (UnsupportedOperationException | LinkageError olderHost) {
+            return false;
+        }
+    }
+
+    private void closeScreensaver() {
+        PluginHost h = host;
+        if (h == null) return;
+        try {
+            h.executeCommand("stopScreensaver", Collections.<String, Object>emptyMap(), (ok, data, error) -> {
+                if (!ok) h.log("Could not close the screensaver: " + error);
+            });
+        } catch (RuntimeException unavailable) {
+            // The plugin is stopping, which takes the view away too.
+        }
     }
 
     /** The screen size, read again each time the screensaver starts since the kiosk may have been turned. */

@@ -11,6 +11,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.Surface;
 import android.view.TextureView;
+import android.view.View;
 import java.io.IOException;
 
 /**
@@ -36,10 +37,16 @@ final class VideoView extends TextureView implements TextureView.SurfaceTextureL
     private boolean windowVisible;
     private boolean revealed;
     private boolean over;
+    private boolean sound;
+    /** Slider position, 0 to 1, within the tablet's own volume. */
+    private float volume;
+    private boolean audible;
 
     /** StartAt is the earliest time to play, in epoch milliseconds, so that the video waits for the crossfade. */
-    VideoView(Context context, Native.Video video, long startAt) {
+    VideoView(Context context, Native.Video video, long startAt, float volume) {
         super(context);
+        this.volume = volume;
+        this.sound = video.sound;
         this.video = video;
         this.startAt = startAt;
         setOpaque(false);
@@ -50,6 +57,46 @@ final class VideoView extends TextureView implements TextureView.SurfaceTextureL
     void setWindowVisible(boolean visible) {
         windowVisible = visible;
         play();
+    }
+
+    /** Turns the sound on or off, also while the video plays. */
+    void setSound(boolean on) {
+        sound = on;
+        if (player != null) applySound(player);
+    }
+
+    boolean sound() { return sound; }
+
+    void setVolume(float level) {
+        volume = level;
+        if (player != null) applySound(player);
+    }
+
+    /** Whether the video is on screen and has sound to turn on. */
+    boolean audible() { return revealed && audible; }
+
+    private void applySound(MediaPlayer target) {
+        float gain = sound ? Native.gain(volume) : 0;
+        try {
+            target.setVolume(gain, gain);
+        } catch (IllegalStateException broken) {
+            // Its error listener deals with a player that failed.
+        }
+    }
+
+    private static boolean hasAudio(MediaPlayer ready) {
+        try {
+            for (MediaPlayer.TrackInfo track : ready.getTrackInfo()) {
+                if (track.getTrackType() == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO) return true;
+            }
+            return false;
+        } catch (RuntimeException unknown) {
+            return true;
+        }
+    }
+
+    private void redrawParent() {
+        if (getParent() instanceof View) ((View) getParent()).invalidate();
     }
 
     /** The frame on screen, or null when the video has not started. */
@@ -111,11 +158,11 @@ final class VideoView extends TextureView implements TextureView.SurfaceTextureL
             next.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build());
             next.setSurface(surface);
-            float volume = video.sound ? 1 : 0;
-            next.setVolume(volume, volume);
+            applySound(next);
             next.setOnPreparedListener(ready -> {
                 if (ready != player) return;
                 prepared = true;
+                audible = hasAudio(ready);
                 play();
             });
             next.setOnInfoListener((from, what, extra) -> {
@@ -165,6 +212,8 @@ final class VideoView extends TextureView implements TextureView.SurfaceTextureL
     private void fail() {
         if (over) return;
         over = true;
+        audible = false;
+        redrawParent();
         video.listener.failed(video);
     }
 
@@ -187,6 +236,7 @@ final class VideoView extends TextureView implements TextureView.SurfaceTextureL
         if (revealed) return;
         revealed = true;
         animate().alpha(1).setDuration(REVEAL_MS);
+        redrawParent();
         video.listener.started(video);
     }
 

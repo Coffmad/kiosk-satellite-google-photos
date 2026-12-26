@@ -115,6 +115,9 @@ final class Native {
         Picture decode(byte[] image, int maxWidth, int maxHeight, Album.Photo photo, int originX, int originY) throws IOException;
     }
 
+    /** The player volume for a slider position. Hearing is not linear, so squaring makes the steps sound even. */
+    static float gain(float level) { return level * level; }
+
     /** A view on screen that draws scenes. Called from the worker, so implementations hand over to the main thread. */
     interface Display {
         void show(Scene scene);
@@ -124,6 +127,12 @@ final class Native {
     static final class Screen {
         private final List<Display> displays = new CopyOnWriteArrayList<>();
         private volatile Scene scene;
+        /** Where the volume slider stands, 0 to 1. Kept here so that it outlasts the view, until the plugin restarts. */
+        private volatile float volume = 0.5f;
+
+        float volume() { return volume; }
+
+        void setVolume(float level) { volume = Math.max(0, Math.min(1, level)); }
 
         void show(Scene next) {
             scene = next;
