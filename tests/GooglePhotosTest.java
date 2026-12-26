@@ -162,6 +162,7 @@ public final class GooglePhotosTest {
         albumPaging();
         albumFallsBackToPage();
         albumErrors();
+        videos();
         fitAndCaptions();
         slides();
         slideshow();
@@ -169,6 +170,27 @@ public final class GooglePhotosTest {
         orientation();
         emptyLink();
         System.out.println("GooglePhotosTest passed");
+    }
+
+    /** Google's marker for videos, and what must not be taken for one. */
+    static void videos() {
+        String tail = "\"76647426\":[15124,null,1080,1920,null,4,134]}]";
+        String video = item("AF1QipVideoOne000000000", 1080, 1920).replace("\"15\":100000}]", "\"15\":1," + tail);
+        String unknown = item("AF1QipVideoTwo000000000", 1920, 1080).replace("\"15\":100000}]", "\"76647426\":[null,null,null,null,null,4]}]");
+        String motion = item("AF1QipMotion0000000000", 4000, 3000).replace("\"15\":100000}]", "\"146008172\":[null,3948]}]");
+        String bracket = item("AF1QipBracket000000000", 4000, 3000).replace("exampleHash000", "a]\\\"]b");
+        Map<String, Album.Photo> found = new LinkedHashMap<>();
+        // The marker after the last item belongs to no item.
+        Album.collect("[" + String.join(",", bracket, video, motion, unknown, item("AF1QipPhotoOne00000000", 4000, 3000)) + "],{" + tail, found);
+        check(found.size() == 5, "All items found: " + found.size());
+        Album.Photo one = found.get("AF1QipVideoOne000000000"), two = found.get("AF1QipVideoTwo000000000");
+        check(one.video && one.duration == 15124 && one.width == 1080 && one.taken == TAKEN, "Video with its length");
+        check(two.video && two.duration == 0, "Video of unknown length");
+        for (String id : new String[] {"AF1QipMotion0000000000", "AF1QipBracket000000000", "AF1QipPhotoOne00000000"}) {
+            check(!found.get(id).video, "Not a video: " + id);
+        }
+        check(Album.sized(one, 100, 200, 0).endsWith("=w100-h200-rw-no"), "Still frame without a play button");
+        check(Album.streams(one)[0].equals(one.url + "=m22"), "720p first");
     }
 
     static void json() {

@@ -34,17 +34,24 @@ public final class NativeTest {
             + "981173106000,\"exampleHash000\",3600000]";
     }
 
+    static String video(String id, long ms) {
+        String item = item(id, 1080, 1920);
+        return item.substring(0, item.length() - 1) + ",{\"76647426\":[" + ms + ",null,1080,1920]}]";
+    }
+
     /** A Google album of three photos whose downloads are far beyond the HTML page limit. */
     static final class FakeHttp implements Http {
         final List<String> requests = new CopyOnWriteArrayList<>();
         /** Far beyond an HTML page's limit unless a test lowers it. */
         int imageBytes = 900_000;
+        /** Makes the second item a video of this length. */
+        long videoMs = -1;
         @Override public Response request(String url, String body, String type, Map<String, String> headers, int max) {
             requests.add(url);
             if (url.equals(SHORT)) {
                 String page = "<html><head><link rel=\"canonical\" href=\"https://photos.google.com/share/AF1QipAlbumIdentifier0123456789?key=Sharekey_0123-abc\">"
                     + "</head><script>AF_initDataCallback({data:[null,[" + item("AF1QipPhotoOne00000000", 4000, 3000) + ","
-                    + item("AF1QipPhotoTwo00000000", 3000, 4000) + "," + item("AF1QipPhotoThree000000", 1920, 1080) + "]]});</script></html>";
+                    + (videoMs < 0 ? item("AF1QipPhotoTwo00000000", 3000, 4000) : video("AF1QipPhotoTwo00000000", videoMs)) + "," + item("AF1QipPhotoThree000000", 1920, 1080) + "]]});</script></html>";
                 return new Response(200, "https://photos.google.com/share/AF1QipAlbumIdentifier0123456789?key=Sharekey_0123-abc",
                     page.getBytes(StandardCharsets.UTF_8));
             }
@@ -72,6 +79,7 @@ public final class NativeTest {
         volatile String nativeKey;
         final List<String> pages = new CopyOnWriteArrayList<>();
         volatile String status;
+        volatile boolean active;
         @Override public void publishScreensaverView(String key, String title, OverlayFactory factory) {
             check(GooglePhotosPlugin.KEY.equals(key) && GooglePhotosPlugin.TITLE.equals(title), "Same key and title as the HTML renderer");
             this.nativeKey = key;
@@ -84,7 +92,7 @@ public final class NativeTest {
                 Map<String, Object> info = new HashMap<>();
                 info.put("screenWidth", 2560); info.put("screenHeight", 1600);
                 callback.onResult(true, info, null);
-            } else callback.onResult(true, false, null);
+            } else callback.onResult(true, active, null);
         }
         @Override public void status(String message, boolean error) { status = message; }
         @Override public void showWindow(String title, String message, String buttonLabel) {}
@@ -124,6 +132,7 @@ public final class NativeTest {
         java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"));
         nativeSlideshow();
         fallbackOnOlderHosts();
+        videos();
         screenKeepsLatestScene();
         System.out.println("NativeTest passed");
     }
@@ -189,6 +198,80 @@ public final class NativeTest {
             plugin.configure(settings(""));
             await(() -> view.last().isMessage() && view.last().detail.contains("Paste a shared album link"), "Setup message drawn natively");
             check(host.pages.isEmpty(), "Still no HTML pages");
+        } finally {
+            plugin.stop();
+        }
+    }
+
+    /** Milliseconds until the plugin's next scheduled change. */
+    static long next(GooglePhotosPlugin plugin) {
+        try {
+            java.lang.reflect.Field field = GooglePhotosPlugin.class.getDeclaredField("pending");
+            field.setAccessible(true);
+            synchronized (plugin) {
+                java.util.concurrent.ScheduledFuture<?> pending = (java.util.concurrent.ScheduledFuture<?>) field.get(plugin);
+                return pending == null || pending.isDone() ? -1 : pending.getDelay(java.util.concurrent.TimeUnit.MILLISECONDS);
+            }
+        } catch (ReflectiveOperationException broken) {
+            throw new AssertionError(broken);
+        }
+    }
+
+    static boolean near(long value, long expected) { return value > expected - 3_000 && value <= expected; }
+
+    static void videos() throws Exception {
+        FakeHttp http = new FakeHttp();
+        http.videoMs = 40_000;
+        Host host = new Host();
+        host.active = true;
+        Map<String, Object> settings = settings(SHORT);
+        settings.put("order", "Album order");
+        GooglePhotosPlugin plugin = new GooglePhotosPlugin(http, new SourcesTest.FakeShrinker(), new FakeDecoder());
+        try {
+            plugin.start(host, settings);
+            Recorder view = new Recorder();
+            screenOf(host.factory).attach(view);
+            await(() -> view.last() != null && !view.last().isMessage() && near(next(plugin), 30_000), "Photo first, for the photo time");
+            check(view.last().current.video == null, "A photo has no video");
+            check(host.status.startsWith("2 photos and 1 video from 1 album"), "Status: " + host.status);
+
+            plugin.execute("next", Collections.<String, Object>emptyMap());
+            await(() -> view.last().current.video != null, "Video shown");
+            Native.Video video = view.last().current.video;
+            check(!video.sound && video.urls[0].endsWith("PhotoTwo00000000=m22"), "Muted 720p stream");
+            await(() -> near(next(plugin), 60_000), "Its length plus time to load: " + next(plugin));
+            video.listener.started(video);
+            check(near(next(plugin), 60_000), "Its length plus slack once started");
+
+            settings.put("videoMaxSeconds", 10);
+            settings.put("dateCaption", "Full date");
+            plugin.configure(settings);
+            await(() -> !view.last().current.caption.isEmpty() && near(next(plugin), 30_000), "Shorter limit applied");
+            check(view.last().current.video == video, "A settings change does not restart the video");
+            video.listener.started(video);
+            check(near(next(plugin), 10_000), "A long video is cut at the limit");
+
+            video.listener.failed(video);
+            check(near(next(plugin), 30_000), "A video that fails stays as a photo");
+            video.listener.ended(video);
+            await(() -> view.last().current.picture.photo.id.equals("AF1QipPhotoThree000000"), "The end moves on");
+            check(view.last().previous.video == video && view.last().current.video == null, "Fades from the video to the photo");
+            await(() -> near(next(plugin), 30_000), "Back to the photo time");
+            video.listener.ended(video);
+            check(near(next(plugin), 30_000), "A late report from an old video is ignored");
+
+            settings.put("videos", GooglePhotosPlugin.VIDEO_SKIP);
+            plugin.configure(settings);
+            await(() -> host.status.startsWith("2 photos from"), "Videos skipped: " + host.status);
+            settings.put("videos", GooglePhotosPlugin.VIDEO_STILL);
+            plugin.configure(settings);
+            await(() -> host.status.startsWith("2 photos and 1 video"), "Videos listed again");
+            for (int i = 0; i < 3; i++) {
+                int count = view.scenes.size();
+                plugin.execute("next", Collections.<String, Object>emptyMap());
+                await(() -> view.scenes.size() > count, "Next");
+                check(view.last().current.video == null, "Only a still frame");
+            }
         } finally {
             plugin.stop();
         }

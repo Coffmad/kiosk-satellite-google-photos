@@ -2,6 +2,7 @@
 package kiosk.plugins.gphotos;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorMatrix;
@@ -12,15 +13,17 @@ import android.text.Layout;
 import android.text.StaticLayout;
 import android.text.TextPaint;
 import android.view.View;
+import android.view.ViewGroup;
 import me.jxl.kiosk.plugins.KsTheme;
 import me.jxl.kiosk.plugins.OverlayFactory;
 
 /**
  * Draws native screensaver scenes: each photo filled or fitted, over its blurred copy or a plain color, slowly
  * zooming and fading in over the one before. Timing comes from the scene, so a view created halfway through a
- * photo, such as when the screensaver starts, shows it exactly as far along as it is.
+ * photo, such as when the screensaver starts, shows it exactly as far along as it is. A video plays in a child view
+ * placed exactly over its still frame.
  */
-final class SlideshowView extends View implements Native.Display {
+final class SlideshowView extends ViewGroup implements Native.Display {
     private final Paint photoPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
     private final Paint blurPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final Paint fillPaint = new Paint();
@@ -32,9 +35,15 @@ final class SlideshowView extends View implements Native.Display {
     private Native.Scene scene;
     private boolean visible;
     private boolean failed;
+    /** The playing video, or null while a photo shows. */
+    private VideoView video;
+    /** The frame a video stopped at, which the next photo fades from in place of the still frame. */
+    private Bitmap lastFrame;
+    private Native.Video lastFrameOf;
 
     SlideshowView(Context context, KsTheme theme) {
         super(context);
+        setWillNotDraw(false);
         this.theme = theme;
         // The blurred copy is darkened to half brightness, like the HTML renderer's brightness(.5).
         ColorMatrix darker = new ColorMatrix();
@@ -64,8 +73,76 @@ final class SlideshowView extends View implements Native.Display {
         post(() -> {
             scene = next;
             failed = false;
+            guarded(this::syncVideo);
             invalidate();
         });
+    }
+
+    /** Plays the scene's video, if any, and stops the one before. The same video in a new scene plays on. */
+    private void syncVideo() {
+        Native.Layer layer = scene == null ? null : scene.current;
+        Native.Video wanted = layer == null || !isAttachedToWindow() ? null : layer.video;
+        if (video != null && video.video != wanted) {
+            lastFrame = null;
+            lastFrameOf = null;
+            if (scene != null && scene.previous != null && scene.previous.video == video.video) {
+                lastFrame = video.lastFrame();
+                lastFrameOf = video.video;
+            }
+            VideoView old = video;
+            video = null;
+            // Leaving the window destroys its surface, which stops and releases the player.
+            removeView(old);
+        }
+        if (wanted != null && video == null) {
+            Slides.Style style = scene.style;
+            long fade = scene.previous != null && style.crossfade ? Math.round(style.fadeSeconds * 1000) : 0;
+            video = new VideoView(getContext(), wanted, scene.fadeStart + fade);
+            video.setWindowVisible(visible);
+            addView(video);
+        }
+        placeVideo();
+    }
+
+    /** Puts the video exactly over its still frame. A filled video reaches past the edges, where it is clipped. */
+    private void placeVideo() {
+        int width = getWidth(), height = getHeight();
+        if (video == null || scene == null || scene.current == null || width == 0 || height == 0) return;
+        place(scene.current, scene.style, width, height);
+        int left = Math.round(rect.left), top = Math.round(rect.top), right = Math.round(rect.right), bottom = Math.round(rect.bottom);
+        video.measure(MeasureSpec.makeMeasureSpec(right - left, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(bottom - top, MeasureSpec.EXACTLY));
+        video.layout(left, top, right, bottom);
+    }
+
+    @Override
+    protected void onLayout(boolean changed, int left, int top, int right, int bottom) { guarded(this::placeVideo); }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        guarded(this::syncVideo);
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        if (video != null) {
+            VideoView old = video;
+            video = null;
+            removeView(old);
+        }
+        lastFrame = null;
+        lastFrameOf = null;
+    }
+
+    /** A video that cannot be set up leaves its still frame, rather than taking Kiosk Satellite down. */
+    private static void guarded(Runnable action) {
+        try {
+            action.run();
+        } catch (RuntimeException failure) {
+            android.util.Log.w("SharedAlbumScreensaver", "Could not show the video", failure);
+        }
     }
 
     @Override
@@ -73,7 +150,25 @@ final class SlideshowView extends View implements Native.Display {
         super.onWindowVisibilityChanged(visibility);
         // Animation stops while the screen is off or the screensaver is covered, and resumes where it should be.
         visible = visibility == VISIBLE;
+        if (video != null) video.setWindowVisible(visible);
         if (visible) invalidate();
+    }
+
+    /** The caption of a video goes over it, once its child view has been drawn. */
+    @Override
+    protected void dispatchDraw(Canvas canvas) {
+        super.dispatchDraw(canvas);
+        Native.Scene current = scene;
+        if (failed || current == null || current.current == null || current.current.video == null
+            || current.current.caption.isEmpty()) return;
+        drawCaption(canvas, current.current.caption, (int) Math.round(255 * faded(current, System.currentTimeMillis())),
+            getWidth(), getHeight());
+    }
+
+    /** How far the current photo has faded in, 0 to 1. */
+    private static double faded(Native.Scene scene, long now) {
+        double fadeMs = scene.style.crossfade ? scene.style.fadeSeconds * 1000 : 0;
+        return scene.previous == null || fadeMs <= 0 ? 1 : clamp((now - scene.fadeStart) / fadeMs);
     }
 
     /**
@@ -108,16 +203,18 @@ final class SlideshowView extends View implements Native.Display {
         int background = parse(style.background);
         canvas.drawColor(background);
         long now = System.currentTimeMillis();
-        double fadeMs = style.crossfade ? style.fadeSeconds * 1000 : 0;
-        double shown = current.previous == null || fadeMs <= 0 ? 1 : clamp((now - current.fadeStart) / fadeMs);
+        double shown = faded(current, now);
         boolean animating = false;
         if (current.previous != null && shown < 1) {
             drawLayer(canvas, current.previous, style, background, 255, now, width, height);
             animating = true;
+        } else {
+            lastFrame = null;
+            lastFrameOf = null;
         }
         drawLayer(canvas, current.current, style, background, (int) Math.round(255 * shown), now, width, height);
         // Redraw each frame only while something moves: a fade, or a zoom that has not reached its end.
-        if (style.zoom && now - current.current.start < zoomMillis(style)) animating = true;
+        if (style.zoom && current.current.video == null && now - current.current.start < zoomMillis(style)) animating = true;
         if (animating && visible) postInvalidateOnAnimation();
     }
 
@@ -129,7 +226,8 @@ final class SlideshowView extends View implements Native.Display {
     private void drawLayer(Canvas canvas, Native.Layer layer, Slides.Style style, int background, int alpha,
                            long now, int width, int height) {
         Native.Picture picture = layer.picture;
-        if (picture.bitmap == null || alpha <= 0) return;
+        Bitmap bitmap = layer.video != null && layer.video == lastFrameOf && lastFrame != null ? lastFrame : picture.bitmap;
+        if (bitmap == null || alpha <= 0) return;
         // Each photo brings its own background, so an incoming photo covers the previous one completely.
         fillPaint.setColor(background);
         fillPaint.setAlpha(alpha);
@@ -143,17 +241,26 @@ final class SlideshowView extends View implements Native.Display {
             canvas.drawBitmap(picture.blurred, null, rect, blurPaint);
             canvas.restore();
         }
-        if (layer.fit == Slides.Fit.FILL) cover(picture.width, picture.height, width, height, style.focusY);
-        else contain(picture.width, picture.height, width, height);
+        place(layer, style, width, height);
         canvas.save();
-        if (style.zoom) {
+        // A video's still frame keeps still, so that the video starts exactly over it.
+        if (style.zoom && layer.video == null) {
             float scale = (float) (1 + style.zoomAmount * clamp((now - layer.start) / zoomMillis(style)));
             canvas.scale(scale, scale, width * picture.originX / 100f, height * picture.originY / 100f);
         }
         photoPaint.setAlpha(alpha);
-        canvas.drawBitmap(picture.bitmap, null, rect, photoPaint);
+        canvas.drawBitmap(bitmap, null, rect, photoPaint);
         canvas.restore();
-        if (!layer.caption.isEmpty()) drawCaption(canvas, layer.caption, alpha, width, height);
+        // The current video's caption is drawn over the video instead.
+        boolean overVideo = layer.video != null && scene != null && layer == scene.current;
+        if (!layer.caption.isEmpty() && !overVideo) drawCaption(canvas, layer.caption, alpha, width, height);
+    }
+
+    /** Sets rect to where the photo goes on screen. */
+    private void place(Native.Layer layer, Slides.Style style, int width, int height) {
+        Native.Picture picture = layer.picture;
+        if (layer.fit == Slides.Fit.FILL) cover(picture.width, picture.height, width, height, style.focusY);
+        else contain(picture.width, picture.height, width, height);
     }
 
     /** The photo scaled to cover the screen, cropped around focusY: 0 keeps the top, 50 the middle. */
