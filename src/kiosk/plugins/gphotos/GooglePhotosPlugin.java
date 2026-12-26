@@ -39,6 +39,13 @@ public final class GooglePhotosPlugin implements KioskPlugin {
     static final String FIT_BLUR = "Whole photo, blurred background";
     static final String FIT_PLAIN = "Whole photo, plain background";
     static final String REDUCE_QUALITY = "Reduce quality (keep resolution)";
+    static final String VIDEO_PLAY = "Play";
+    static final String VIDEO_STILL = "Show a still frame";
+    static final String VIDEO_SKIP = "Skip";
+    /** Time a video may take to load, or lose to buffering, before the slideshow moves on. */
+    static final long VIDEO_SLACK = 20_000;
+    /** A video shorter than this holds its last frame for the rest. */
+    static final long VIDEO_MIN = 5_000;
     static final String DATE_MONTH = "Month and year";
     static final String DATE_FULL = "Full date";
 
@@ -63,6 +70,10 @@ public final class GooglePhotosPlugin implements KioskPlugin {
         final String date;
         final int maxSize;
         final boolean reduceQuality;
+        final boolean playVideos;
+        final boolean skipVideos;
+        final long videoMaxMs;
+        final boolean videoSound;
 
         Config(Map<String, Object> settings) {
             links = String.join(" ", Album.links(string(settings.get("albumLinks"), "")));
@@ -84,6 +95,10 @@ public final class GooglePhotosPlugin implements KioskPlugin {
             date = DATE_MONTH.equals(dates) || DATE_FULL.equals(dates) ? (String) dates : "";
             maxSize = "1280 px".equals(settings.get("maxSize")) ? 1280 : "2560 px".equals(settings.get("maxSize")) ? 2560 : 1920;
             reduceQuality = REDUCE_QUALITY.equals(settings.get("oversize"));
+            skipVideos = VIDEO_SKIP.equals(settings.get("videos"));
+            playVideos = !skipVideos && !VIDEO_STILL.equals(settings.get("videos"));
+            videoMaxMs = Math.round(number(settings.get("videoMaxSeconds"), 60, 5, 3600) * 1000);
+            videoSound = Boolean.TRUE.equals(settings.get("videoSound"));
         }
 
         Slides.Style style() {
@@ -95,8 +110,11 @@ public final class GooglePhotosPlugin implements KioskPlugin {
             return horizontalFit + "|" + verticalFit + "|" + cropLimit + "|" + crossfade + "|" + maxSize + "|" + reduceQuality;
         }
 
+        /** Settings that decide which photos are listed. */
+        String albums() { return links + (skipVideos ? "|photos only" : ""); }
+
         private String key() {
-            return links + "|" + refreshMs + "|" + matchOrientation + "|" + intervalMs + "|" + shuffle + "|" + fadeSeconds + "|" + zoom + "|"
+            return albums() + "|" + playVideos + "|" + videoMaxMs + "|" + videoSound + "|" + refreshMs + "|" + matchOrientation + "|" + intervalMs + "|" + shuffle + "|" + fadeSeconds + "|" + zoom + "|"
                 + zoomAmount + "|" + focusY + "|" + background + "|" + date + "|" + sizing();
         }
 
@@ -146,6 +164,8 @@ public final class GooglePhotosPlugin implements KioskPlugin {
     private int position = -1;
     private String lastPhotoId;
     private Slides.Frame shown;
+    /** The video on screen, or null for a photo. Read by callbacks from the view on the main thread. */
+    private volatile Playback playback;
     private long shownAt;
     private Album.Photo prefetchedPhoto;
     private Slides.Frame prefetched;
@@ -271,8 +291,11 @@ public final class GooglePhotosPlugin implements KioskPlugin {
         if (now == active) return;
         active = now;
         Config c = config;
-        // The published photo is already one nobody has seen, so it stays up for a full interval.
-        if (now) schedule(c == null || !showing ? 0 : c.intervalMs, true);
+        // The published photo is already one nobody has seen, so it stays up for a full interval. A video prepared
+        // while the screensaver was off only begins now.
+        Playback p = playback;
+        if (now && p != null && p.startedAt == 0) p.shownAt = System.currentTimeMillis();
+        if (now) schedule(c == null || !showing ? 0 : hold(c), true);
         // Prepare a fresh photo for next time while KS is not drawing the screensaver.
         else schedule(0, true);
     }
@@ -323,7 +346,7 @@ public final class GooglePhotosPlugin implements KioskPlugin {
             }
             // Expired download addresses come back fresh with the album.
             if (sources.takeExpired()) loadedAt = 0;
-            boolean changed = !c.links.equals(loadedLinks) || photos.isEmpty();
+            boolean changed = !c.albums().equals(loadedLinks) || photos.isEmpty();
             if (changed) load(c);
             else if (System.currentTimeMillis() - loadedAt > c.refreshMs) refresh(c);
             // A different album, or a photo that no longer suits the screen, is replaced right away.
@@ -340,9 +363,88 @@ public final class GooglePhotosPlugin implements KioskPlugin {
         } finally {
             if (!stopped && latest(mine)) {
                 if (retry >= 0) schedule(retry, true);
-                else if (active && screenOn && !photos.isEmpty()) schedule(c.intervalMs, true);
+                else if (active && screenOn && !photos.isEmpty()) schedule(hold(c), true);
             }
         }
+    }
+
+    /**
+     * How long the current slide still stays up. A video keeps its own deadline however often this is asked, so a
+     * settings change does not extend it.
+     */
+    private long hold(Config c) {
+        Playback p = playback;
+        return p == null ? c.intervalMs : p.deadline(c) - System.currentTimeMillis();
+    }
+
+    /** How the video on screen is going, from the view's reports on the main thread. */
+    private static final class Playback {
+        final Native.Video video;
+        /** Length in milliseconds, or 0 when unknown. */
+        final long duration;
+        /** When it came on screen, in epoch milliseconds like the rest. */
+        volatile long shownAt;
+        /** When its first frame showed, or 0 before that. */
+        volatile long startedAt;
+        volatile boolean ended;
+        volatile boolean failed;
+
+        Playback(Native.Video video, long duration, long shownAt) {
+            this.video = video;
+            this.duration = duration;
+            this.shownAt = shownAt;
+        }
+
+        /** When the next photo is due. */
+        long deadline(Config c) {
+            if (ended) return shownAt + VIDEO_MIN;
+            // Its still frame counts as a photo.
+            if (failed) return shownAt + c.intervalMs;
+            boolean cut = duration <= 0 || duration > c.videoMaxMs;
+            long play = cut ? c.videoMaxMs : duration;
+            if (startedAt == 0) return shownAt + play + VIDEO_SLACK;
+            // A video cut short stops on time. One that plays in full gets slack for stalls, and its end moves on.
+            return startedAt + play + (cut ? 0 : VIDEO_SLACK);
+        }
+    }
+
+    /** Main thread callbacks from the view, which only move the timer. One for a video no longer shown is ignored. */
+    private final Native.VideoListener videoListener = new Native.VideoListener() {
+        @Override public void started(Native.Video video) {
+            Playback p = current(video);
+            if (p == null) return;
+            if (p.startedAt == 0) p.startedAt = System.currentTimeMillis();
+            reschedule();
+        }
+
+        @Override public void ended(Native.Video video) {
+            Playback p = current(video);
+            if (p == null) return;
+            p.ended = true;
+            reschedule();
+        }
+
+        @Override public void failed(Native.Video video) {
+            Playback p = current(video);
+            if (p == null) return;
+            p.failed = true;
+            reschedule();
+        }
+
+        private Playback current(Native.Video video) {
+            Playback p = playback;
+            return p != null && p.video == video ? p : null;
+        }
+
+        private void reschedule() {
+            Config c = config;
+            if (c != null && active && screenOn) schedule(hold(c), true);
+        }
+    };
+
+    /** The video to play over a slide, or null when it is a photo or videos show as a still frame. */
+    private Native.Video video(Album.Photo photo, Config c) {
+        return nativeMode && photo.video && c.playVideos ? new Native.Video(Album.streams(photo), c.videoSound, videoListener) : null;
     }
 
     /** Periodic reload. On failure the photos already loaded keep showing and it tries again later. */
@@ -370,15 +472,24 @@ public final class GooglePhotosPlugin implements KioskPlugin {
             }
         }
         if (all.isEmpty()) throw firstError != null ? firstError : new IOException("No photos found");
+        int videos = 0;
+        for (Album.Photo photo : all) if (photo.video) videos++;
+        if (c.skipVideos && videos > 0) {
+            List<Album.Photo> still = new ArrayList<>();
+            for (Album.Photo photo : all) if (!photo.video) still.add(photo);
+            if (still.isEmpty()) throw new IOException("Only videos found, and videos are set to Skip");
+            all = still;
+            videos = 0;
+        }
         photos = all;
-        loadedLinks = c.links;
+        loadedLinks = c.albums();
         loadedAt = System.currentTimeMillis();
         bag.clear();
         if (!c.shuffle) position = Math.max(-1, indexOf(lastPhotoId));
         if (prefetchedPhoto != null && indexOf(prefetchedPhoto.id) < 0) clearPrefetch();
         String albums = links.size() == 1 ? "1 album" : links.size() + " albums";
         String time = new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date());
-        status(all.size() + " photos from " + albums + "." + matching(c) + " Updated " + time + "."
+        status(all.size() - videos + " photos" + (videos > 0 ? " and " + videos + " video" + (videos == 1 ? "" : "s") : "") + " from " + albums + "." + matching(c) + " Updated " + time + "."
             + (failed > 0 ? " " + failed + " link" + (failed == 1 ? "" : "s") + " failed: " + firstError.getMessage() : ""), failed > 0);
     }
 
@@ -403,8 +514,11 @@ public final class GooglePhotosPlugin implements KioskPlugin {
         if (image == null) throw error != null ? error : new IOException("No photo could be downloaded");
         long now = System.currentTimeMillis();
         if (nativeMode) {
-            Native.Layer previous = shown == null ? null : layer((Native.Picture) shown, shownAt, c);
-            screen.show(Native.Scene.photo(previous, layer((Native.Picture) image, now, c), now, c.style()));
+            Native.Layer previous = shown == null ? null : layer((Native.Picture) shown, shownAt, c, playback == null ? null : playback.video);
+            Native.Video next = video(photo, c);
+            // Set before the scene, so the view's first report already finds its video.
+            playback = next == null ? null : new Playback(next, photo.duration, now);
+            screen.show(Native.Scene.photo(previous, layer((Native.Picture) image, now, c, next), now, c.style()));
         } else {
             publish(Slides.slide(shown == null ? null : shot((Slides.Image) shown, c), (now - shownAt) / 1000.0,
                 shot((Slides.Image) image, c), c.style()));
@@ -419,8 +533,15 @@ public final class GooglePhotosPlugin implements KioskPlugin {
     /** Applies display settings to the current photo without moving on. */
     private void redraw(Config c) {
         if (nativeMode) {
-            // The photo keeps its zoom progress. Only the display settings change.
-            screen.show(Native.Scene.photo(null, layer((Native.Picture) shown, shownAt, c), shownAt, c.style()));
+            // The photo keeps its zoom progress and a video plays on. Only the display settings change.
+            Album.Photo photo = shown.photo();
+            Native.Video now = playback == null ? null : playback.video;
+            if (now == null ? photo.video && c.playVideos : !c.playVideos || now.sound != c.videoSound) {
+                // Turning videos or their sound on or off starts the video over.
+                now = video(photo, c);
+                playback = now == null ? null : new Playback(now, photo.duration, System.currentTimeMillis());
+            }
+            screen.show(Native.Scene.photo(null, layer((Native.Picture) shown, shownAt, c, now), shownAt, c.style()));
         } else {
             publish(Slides.slide(null, (System.currentTimeMillis() - shownAt) / 1000.0, shot((Slides.Image) shown, c), c.style()));
         }
@@ -430,8 +551,8 @@ public final class GooglePhotosPlugin implements KioskPlugin {
         return new Slides.Shot(image, fitFor(image.photo, c), caption(image.photo, c));
     }
 
-    private Native.Layer layer(Native.Picture picture, long start, Config c) {
-        return new Native.Layer(picture, fitFor(picture.photo, c), caption(picture.photo, c), start);
+    private Native.Layer layer(Native.Picture picture, long start, Config c, Native.Video video) {
+        return new Native.Layer(picture, fitFor(picture.photo, c), caption(picture.photo, c), start, video);
     }
 
     /** A setup, loading or error message in place of photos. */
@@ -598,6 +719,7 @@ public final class GooglePhotosPlugin implements KioskPlugin {
         bag.clear();
         position = -1;
         shown = null;
+        playback = null;
         showing = false;
         clearPrefetch();
     }
