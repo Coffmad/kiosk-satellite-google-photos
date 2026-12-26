@@ -38,6 +38,13 @@ final class Native {
         @Override public Album.Photo photo() { return photo; }
     }
 
+    /** What touches do, for a view that gets every one of them. Called on the main thread. */
+    interface Controls {
+        void close();
+        /** 1 for the next photo, -1 for the previous one. */
+        void step(int direction);
+    }
+
     /** Hears how a video goes, on the main thread. */
     interface VideoListener {
         /** The first frame is on screen. */

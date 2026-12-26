@@ -97,7 +97,9 @@ The plugin subpage shows how many photos were found, or why an album could not b
 
 ### Actions
 
-**Next photo** and **Reload albums** can be assigned to gestures, the kiosk drawer or Home Assistant buttons from the plugin subpage.
+**Next photo**, **Previous photo** and **Reload albums** can be assigned to gestures, the kiosk drawer or Home Assistant buttons from the plugin subpage.
+
+On Kiosk Satellite 2026.12.34 and later you can also swipe on the screensaver: left for the next photo or video, right for the previous one. A tap still closes it. Home Assistant's **Screensaver next slide** and **Screensaver previous slide** buttons do the same. Going back works through the last 50 photos shown, also with **Shuffle**.
 
 ## How it works and its limits
 

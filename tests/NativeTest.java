@@ -135,6 +135,7 @@ public final class NativeTest {
         videos();
         videoBuffer();
         touch();
+        stepping();
         screenKeepsLatestScene();
         System.out.println("NativeTest passed");
     }
@@ -354,12 +355,12 @@ public final class NativeTest {
                 super.executeCommand(command, arguments, callback);
             }
         };
-        java.lang.reflect.Field field = SlideshowView.Factory.class.getDeclaredField("close");
+        java.lang.reflect.Field field = SlideshowView.Factory.class.getDeclaredField("controls");
         field.setAccessible(true);
         GooglePhotosPlugin plugin = new GooglePhotosPlugin(new FakeHttp(), new SourcesTest.FakeShrinker(), new FakeDecoder());
         try {
             plugin.start(host, settings(SHORT));
-            ((Runnable) field.get(host.factory)).run();
+            ((Native.Controls) field.get(host.factory)).close();
             check(commands.contains("stopScreensaver"), "A touch closes the screensaver: " + commands);
         } finally {
             plugin.stop();
@@ -369,6 +370,61 @@ public final class NativeTest {
         try {
             plugin.start(older, settings(SHORT));
             check(older.factory != null && field.get(older.factory) == null, "No touches on an older host");
+        } finally {
+            plugin.stop();
+        }
+    }
+
+    static String shownId(Recorder view) {
+        Native.Scene scene = view.last();
+        return scene == null || scene.isMessage() ? "" : scene.current.picture.photo.id;
+    }
+
+    /** Going back returns through the photos shown, also in shuffle order, and forward again before new ones. */
+    static void stepping() throws Exception {
+        FakeHttp http = new FakeHttp();
+        List<String> subscriptions = new CopyOnWriteArrayList<>();
+        Host slides = new Host() {
+            @Override public void subscribe(String event) { subscriptions.add(event); }
+        };
+        slides.active = true;
+        GooglePhotosPlugin plugin = new GooglePhotosPlugin(http, new SourcesTest.FakeShrinker(), new FakeDecoder());
+        Map<String, Object> none = Collections.emptyMap();
+        try {
+            plugin.start(slides, settings(SHORT));
+            check(subscriptions.contains("screensaver.slide"), "Follows Home Assistant's slide buttons");
+            Recorder view = new Recorder();
+            screenOf(slides.factory).attach(view);
+            List<String> seen = new ArrayList<>();
+            for (int i = 0; i < 3; i++) {
+                await(() -> !shownId(view).isEmpty() && !seen.contains(shownId(view)), "A new photo each time: " + seen);
+                seen.add(shownId(view));
+                if (i < 2) plugin.execute("next", none);
+            }
+            // The prefetch after the last photo is over once the timer runs again.
+            await(() -> near(next(plugin), 30_000), "Settled");
+            int downloads = 0;
+            for (String url : http.requests) if (url.startsWith(LH3)) downloads++;
+            int before = downloads;
+            plugin.execute("previous", none);
+            await(() -> shownId(view).equals(seen.get(1)), "Back one");
+            check(view.last().previous.picture.photo.id.equals(seen.get(2)), "Fades from the photo left");
+            await(() -> near(next(plugin), 30_000), "The full time again");
+            plugin.onEvent("ks.screensaver.slide", Collections.<String, Object>singletonMap("direction", "next"));
+            await(() -> shownId(view).equals(seen.get(2)), "Forward to the same photo");
+            int after = 0;
+            for (String url : http.requests) if (url.startsWith(LH3)) after++;
+            check(after == before, "Flipping between two photos downloads nothing: " + before + " to " + after);
+            plugin.onEvent("ks.screensaver.slide", Collections.<String, Object>singletonMap("direction", "previous"));
+            plugin.onEvent("ks.screensaver.slide", Collections.<String, Object>singletonMap("direction", "previous"));
+            await(() -> shownId(view).equals(seen.get(0)), "Two quick steps back");
+            await(() -> next(plugin) > 0, "Settled at the oldest");
+            plugin.execute("previous", none);
+            Thread.sleep(200);
+            check(shownId(view).equals(seen.get(0)), "Nothing before the first photo");
+            check(next(plugin) > 0, "The slideshow goes on");
+            plugin.execute("next", none);
+            await(() -> shownId(view).equals(seen.get(1)), "Forward through the ones already seen");
         } finally {
             plugin.stop();
         }

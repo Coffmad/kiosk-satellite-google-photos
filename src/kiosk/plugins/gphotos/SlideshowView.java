@@ -32,6 +32,9 @@ final class SlideshowView extends ViewGroup implements Native.Display {
     private static final float SLIDER = 38;
     private static final float GAP = 2;
     private static final float INSET = 4.5f;
+    /** Shortest sideways swipe that changes the photo, and the most a finger may drift in a tap. */
+    private static final float SWIPE = 8;
+    private static final float DRIFT = 3;
 
     /** What the finger went down on. */
     private enum Touch { NONE, OUTSIDE, BUTTON, SLIDER }
@@ -52,8 +55,8 @@ final class SlideshowView extends ViewGroup implements Native.Display {
     /** The frame a video stopped at, which the next photo fades from in place of the still frame. */
     private Bitmap lastFrame;
     private Native.Video lastFrameOf;
-    /** Closes the screensaver, or null when Kiosk Satellite keeps the touches and there is no sound button. */
-    private final Runnable close;
+    /** What touches do, or null when Kiosk Satellite keeps them and there is no sound button. */
+    private final Native.Controls controls;
     private final Paint buttonPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint wavePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path speaker = new Path();
@@ -61,11 +64,13 @@ final class SlideshowView extends ViewGroup implements Native.Display {
     private Touch touch = Touch.NONE;
     /** The volume before a drag, restored when the drag ends in silence, which mutes instead. */
     private float volumeBefore;
+    private float downX;
+    private float downY;
 
-    SlideshowView(Context context, KsTheme theme, Native.Screen screen, Runnable close) {
+    SlideshowView(Context context, KsTheme theme, Native.Screen screen, Native.Controls controls) {
         super(context);
         this.screen = screen;
-        this.close = close;
+        this.controls = controls;
         wavePaint.setStyle(Paint.Style.STROKE);
         wavePaint.setStrokeCap(Paint.Cap.ROUND);
         wavePaint.setColor(Color.WHITE);
@@ -125,7 +130,7 @@ final class SlideshowView extends ViewGroup implements Native.Display {
             long fade = scene.previous != null && style.crossfade ? Math.round(style.fadeSeconds * 1000) : 0;
             // Every video starts with the sound the setting asks for. The button changes only the one on screen.
             // The volume carries over, but without a slider to change it a video plays at the tablet's volume.
-            video = new VideoView(getContext(), wanted, scene.fadeStart + fade, close == null ? 1 : screen.volume());
+            video = new VideoView(getContext(), wanted, scene.fadeStart + fade, controls == null ? 1 : screen.volume());
             // A finger still down belonged to the video before.
             if (touch == Touch.SLIDER) endSlide();
             if (touch != Touch.OUTSIDE) touch = Touch.NONE;
@@ -198,7 +203,7 @@ final class SlideshowView extends ViewGroup implements Native.Display {
         if (sliderShown()) drawSlider(canvas);
     }
 
-    private boolean buttonShown() { return close != null && video != null && video.audible(); }
+    private boolean buttonShown() { return controls != null && video != null && video.audible(); }
 
     /** The slider shows above the button while the sound is on. */
     private boolean sliderShown() { return buttonShown() && video.sound(); }
@@ -281,12 +286,25 @@ final class SlideshowView extends ViewGroup implements Native.Display {
             && event.getY() >= getHeight() - (3 + BUTTON + GAP / 2) * unit;
     }
 
-    /** With touches handed over, the button and the slider change the sound and a touch anywhere else closes the screensaver. */
+    /**
+     * A touch away from the sound controls: a swipe left shows the next photo and one right the previous, as on a
+     * phone. Anything else closes the screensaver, except a sideways swipe too short to tell.
+     */
+    private void endTouch(MotionEvent event) {
+        float dx = event.getX() - downX, dy = event.getY() - downY, unit = unit();
+        boolean sideways = Math.abs(dx) > 1.5f * Math.abs(dy) && Math.abs(dx) > DRIFT * unit;
+        if (!sideways) controls.close();
+        else if (Math.abs(dx) >= SWIPE * unit) controls.step(dx < 0 ? 1 : -1);
+    }
+
+    /** With touches handed over, the button and the slider change the sound and the rest of the screen the photo. */
     @Override
     public boolean onTouchEvent(MotionEvent event) {
-        if (close == null) return super.onTouchEvent(event);
+        if (controls == null) return super.onTouchEvent(event);
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
+                downX = event.getX();
+                downY = event.getY();
                 touch = onButton(event) ? Touch.BUTTON : onSlider(event) ? Touch.SLIDER : Touch.OUTSIDE;
                 if (touch == Touch.SLIDER) {
                     volumeBefore = screen.volume();
@@ -301,7 +319,7 @@ final class SlideshowView extends ViewGroup implements Native.Display {
                 }
                 return true;
             case MotionEvent.ACTION_UP:
-                if (touch == Touch.OUTSIDE) close.run();
+                if (touch == Touch.OUTSIDE) endTouch(event);
                 else if (touch == Touch.BUTTON && onButton(event)) video.setSound(!video.sound());
                 else if (touch == Touch.SLIDER) endSlide();
                 touch = Touch.NONE;
@@ -440,7 +458,7 @@ final class SlideshowView extends ViewGroup implements Native.Display {
         captionPaint.setAlpha((int) (alpha * 0.85f));
         float textWidth = captionPaint.measureText(caption);
         // A video's caption leaves the corner to the sound button.
-        float right = 3 * unit + (close != null && layer.video != null ? (BUTTON + 2) * unit : 0);
+        float right = 3 * unit + (controls != null && layer.video != null ? (BUTTON + 2) * unit : 0);
         canvas.drawText(caption, width - right - textWidth, height - 3 * unit - captionPaint.descent(), captionPaint);
     }
 
@@ -481,16 +499,16 @@ final class SlideshowView extends ViewGroup implements Native.Display {
     static final class Factory implements OverlayFactory {
         private final Native.Screen screen;
 
-        private final Runnable close;
+        private final Native.Controls controls;
 
-        /** Close ends the screensaver, for a view that gets every touch, or null for one that gets none. */
-        Factory(Native.Screen screen, Runnable close) {
+        /** Controls are for a view that gets every touch, or null for one that gets none. */
+        Factory(Native.Screen screen, Native.Controls controls) {
             this.screen = screen;
-            this.close = close;
+            this.controls = controls;
         }
 
         @Override public View create(Context context, KsTheme theme) {
-            SlideshowView view = new SlideshowView(context, theme, screen, close);
+            SlideshowView view = new SlideshowView(context, theme, screen, controls);
             screen.attach(view);
             return view;
         }

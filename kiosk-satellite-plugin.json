@@ -262,6 +262,10 @@
       "title": "Next photo"
     },
     {
+      "id": "previous",
+      "title": "Previous photo"
+    },
+    {
       "id": "reload",
       "title": "Reload albums"
     }
