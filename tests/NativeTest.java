@@ -133,6 +133,7 @@ public final class NativeTest {
         nativeSlideshow();
         fallbackOnOlderHosts();
         videos();
+        videoBuffer();
         screenKeepsLatestScene();
         System.out.println("NativeTest passed");
     }
@@ -275,6 +276,53 @@ public final class NativeTest {
         } finally {
             plugin.stop();
         }
+    }
+
+    /** Parts arrive in order ahead of the player, dropped ones are asked for again, and the memory stays bounded. */
+    static void videoBuffer() throws Exception {
+        int size = 20 * VideoBuffer.PART + 1234;
+        List<Long> asked = new CopyOnWriteArrayList<>();
+        class Fake implements VideoBuffer.Fetcher {
+            volatile int drops;
+            volatile boolean aborted;
+            @Override public byte[] fetch(long start, long[] total) throws IOException {
+                asked.add(start / VideoBuffer.PART);
+                if (drops > 0) { drops--; throw new IOException("Dropped"); }
+                total[0] = size;
+                byte[] bytes = new byte[(int) Math.min(VideoBuffer.PART, size - start)];
+                for (int i = 0; i < bytes.length; i++) bytes[i] = (byte) ((start + i) * 31 >> 7);
+                return bytes;
+            }
+            @Override public void abort() { aborted = true; }
+        }
+        Fake fake = new Fake();
+        fake.drops = 2;
+        VideoBuffer buffer = new VideoBuffer(fake, 1);
+        List<String> ready = new CopyOnWriteArrayList<>();
+        buffer.open(error -> ready.add(String.valueOf(error)));
+        await(() -> asked.size() == 11, "Two drops, then nine parts ahead: " + asked);
+        Thread.sleep(50);
+        check(asked.size() == 11 && buffer.size() == size, "Waits for the player before going on: " + asked);
+        check(ready.equals(Collections.singletonList("null")), "Ready once: " + ready);
+        fake.drops = 3;
+        byte[] chunk = new byte[70_000];
+        long position = 0;
+        for (int n; (n = buffer.read(position, chunk, 0, chunk.length)) > 0; position += n) {
+            for (int i = 0; i < n; i += 997) check(chunk[i] == (byte) ((position + i) * 31 >> 7), "Right bytes at " + (position + i));
+        }
+        check(position == size, "Read to the end despite drops: " + position);
+        check(asked.size() == 21 + 5, "Each part downloaded once: " + asked.size());
+        buffer.close();
+        check(fake.aborted, "Closing stops the download");
+        try { buffer.read(0, chunk, 0, 1); throw new AssertionError("Read after close"); } catch (IOException expected) {}
+
+        Fake dead = new Fake();
+        dead.drops = 1000;
+        VideoBuffer broken = new VideoBuffer(dead, 1);
+        List<String> result = new CopyOnWriteArrayList<>();
+        broken.open(error -> result.add(error.getMessage()));
+        await(() -> result.equals(Collections.singletonList("Dropped")), "Gives up after a few tries");
+        try { broken.read(0, chunk, 0, 1); throw new AssertionError("Read from a failed download"); } catch (IOException expected) {}
     }
 
     static void fallbackOnOlderHosts() throws Exception {

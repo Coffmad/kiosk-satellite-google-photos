@@ -5,13 +5,16 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.SurfaceTexture;
 import android.media.AudioAttributes;
+import android.media.MediaDataSource;
 import android.media.MediaPlayer;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Surface;
 import android.view.TextureView;
 import java.io.IOException;
 
 /**
- * Streams one video over its still frame. It stays invisible until the first video frame is drawn, so the still
+ * Plays one video over its still frame. It stays invisible until the first video frame is drawn, so the still
  * frame covers the loading time and stays up if the video cannot play. Main thread only. A TextureView, because
  * Kiosk Satellite composes plugin views into a texture, where a SurfaceView would not show.
  */
@@ -24,6 +27,8 @@ final class VideoView extends TextureView implements TextureView.SurfaceTextureL
 
     final Native.Video video;
     private final long startAt;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private VideoBuffer buffer;
     private MediaPlayer player;
     private Surface surface;
     private int address;
@@ -84,45 +89,68 @@ final class VideoView extends TextureView implements TextureView.SurfaceTextureL
         return false;
     }
 
-    /** Opens the current address, or the next one that can be opened. */
+    /** Loads the start of the current address, then hands it to a player. */
     private void open() {
-        while (address < video.urls.length) {
-            MediaPlayer next = new MediaPlayer();
-            try {
-                next.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build());
-                next.setSurface(surface);
-                float volume = video.sound ? 1 : 0;
-                next.setVolume(volume, volume);
-                next.setOnPreparedListener(ready -> {
-                    if (ready != player) return;
-                    prepared = true;
-                    play();
-                });
-                next.setOnInfoListener((source, what, extra) -> {
-                    if (source == player && what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) reveal();
-                    return false;
-                });
-                next.setOnCompletionListener(source -> {
-                    if (source != player) return;
-                    over = true;
-                    video.listener.ended(video);
-                });
-                next.setOnErrorListener((source, what, extra) -> {
-                    if (source == player) retry();
-                    return true;
-                });
-                next.setDataSource(video.urls[address]);
-                player = next;
-                next.prepareAsync();
-                return;
-            } catch (IOException | RuntimeException unusable) {
-                player = null;
-                release(next, null);
-                address++;
-            }
+        if (address >= video.urls.length) {
+            fail();
+            return;
         }
-        fail();
+        VideoBuffer next = new VideoBuffer(video.urls[address]);
+        buffer = next;
+        next.open(error -> main.post(() -> {
+            if (next != buffer) return;
+            if (error != null) retry();
+            else prepare(next);
+        }));
+    }
+
+    private void prepare(VideoBuffer source) {
+        MediaPlayer next = new MediaPlayer();
+        player = next;
+        try {
+            next.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build());
+            next.setSurface(surface);
+            float volume = video.sound ? 1 : 0;
+            next.setVolume(volume, volume);
+            next.setOnPreparedListener(ready -> {
+                if (ready != player) return;
+                prepared = true;
+                play();
+            });
+            next.setOnInfoListener((from, what, extra) -> {
+                if (from == player && what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) reveal();
+                return false;
+            });
+            next.setOnCompletionListener(from -> {
+                if (from != player || over) return;
+                over = true;
+                video.listener.ended(video);
+            });
+            next.setOnErrorListener((from, what, extra) -> {
+                if (from == player) retry();
+                return true;
+            });
+            next.setDataSource(new Source(source));
+            next.prepareAsync();
+        } catch (RuntimeException unusable) {
+            retry();
+        }
+    }
+
+    /** Lets the player read from the buffer. */
+    private static final class Source extends MediaDataSource {
+        private final VideoBuffer buffer;
+
+        Source(VideoBuffer buffer) { this.buffer = buffer; }
+
+        @Override public int readAt(long position, byte[] target, int offset, int count) throws IOException {
+            return buffer.read(position, target, offset, count);
+        }
+
+        @Override public long getSize() { return buffer.size(); }
+
+        @Override public void close() { buffer.close(); }
     }
 
     /** After an error: the next address, unless the video already showed, when starting over would look broken. */
@@ -164,12 +192,15 @@ final class VideoView extends TextureView implements TextureView.SurfaceTextureL
 
     private MediaPlayer take() {
         MediaPlayer old = player;
+        // Closed first, so that a player waiting for data can be released.
+        if (buffer != null) buffer.close();
+        buffer = null;
         player = null;
         prepared = false;
         return old;
     }
 
-    /** Releasing a player that waits on the network can block, so it never happens on the main thread. */
+    /** Releasing a player can block, so it never happens on the main thread. */
     private static void release(MediaPlayer old, Runnable then) {
         Thread thread = new Thread(() -> {
             try {
