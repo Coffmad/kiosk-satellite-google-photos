@@ -12,7 +12,7 @@ import java.util.Map;
 /**
  * Downloads a video a few parts ahead of the player. Google sends a whole file at about twice its playing speed and
  * drops some connections halfway, which makes a plain stream stutter or end early. Parts arrive at full speed, and
- * a dropped one is simply asked for again. Holds about ten parts in memory and nothing on storage.
+ * a dropped one is simply asked for again. Holds about a dozen parts in memory and nothing on storage.
  */
 final class VideoBuffer implements Closeable {
     static final int PART = 1024 * 1024;
@@ -66,7 +66,8 @@ final class VideoBuffer implements Closeable {
                     if (closed) return;
                     size = total[0];
                     parts.put(part, bytes);
-                    parts.keySet().removeIf(old -> old < wanted - BEHIND || old > wanted + AHEAD);
+                    // The first part stays: it holds the file's index, which the player returns to all along.
+                    parts.keySet().removeIf(old -> old != 0 && (old < wanted - BEHIND || old > wanted + AHEAD));
                     notifyAll();
                 }
                 if (!announced) {
@@ -119,11 +120,12 @@ final class VideoBuffer implements Closeable {
         while (true) {
             if (closed) throw new IOException("Video closed");
             if (size >= 0 && position >= size) return -1;
-            if (part != wanted) {
+            byte[] bytes = parts.get(part);
+            // A look at the index does not move the download away from where the video plays.
+            if (part != wanted && !(part == 0 && bytes != null)) {
                 wanted = part;
                 notifyAll();
             }
-            byte[] bytes = parts.get(part);
             if (bytes != null) {
                 int from = (int) (position - part * PART), length = Math.min(count, bytes.length - from);
                 System.arraycopy(bytes, from, target, offset, length);

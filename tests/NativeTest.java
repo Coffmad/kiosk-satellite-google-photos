@@ -244,16 +244,21 @@ public final class NativeTest {
             video.listener.started(video);
             check(near(next(plugin), 60_000), "Its length plus slack once started");
 
-            settings.put("videoMaxSeconds", 10);
+            settings.put("videoMaxSeconds", 20);
             settings.put("dateCaption", "Full date");
             plugin.configure(settings);
-            await(() -> !view.last().current.caption.isEmpty() && near(next(plugin), 30_000), "Shorter limit applied");
+            await(() -> !view.last().current.caption.isEmpty() && near(next(plugin), 20_000), "A shorter limit counts from the start: " + next(plugin));
             check(view.last().current.video == video, "A settings change does not restart the video");
-            video.listener.started(video);
-            check(near(next(plugin), 10_000), "A long video is cut at the limit");
+            // Only the caption changes, a while into the video. The video still stops when it would have.
+            Thread.sleep(4_000);
+            settings.put("dateCaption", "Off");
+            plugin.configure(settings);
+            await(() -> view.last().current.caption.isEmpty() && next(plugin) > 0, "Caption off");
+            Thread.sleep(100);
+            check(next(plugin) > 12_000 && next(plugin) < 16_500, "A display change keeps the video's deadline: " + next(plugin));
 
             video.listener.failed(video);
-            check(near(next(plugin), 30_000), "A video that fails stays as a photo");
+            check(next(plugin) > 20_000 && next(plugin) < 26_500, "A video that fails stays as long as a photo: " + next(plugin));
             video.listener.ended(video);
             await(() -> view.last().current.picture.photo.id.equals("AF1QipPhotoThree000000"), "The end moves on");
             check(view.last().previous.video == video && view.last().current.video == null, "Fades from the video to the photo");
@@ -315,6 +320,16 @@ public final class NativeTest {
         buffer.close();
         check(fake.aborted, "Closing stops the download");
         try { buffer.read(0, chunk, 0, 1); throw new AssertionError("Read after close"); } catch (IOException expected) {}
+
+        // The player keeps going back to the index at the start of the file while it plays.
+        asked.clear();
+        VideoBuffer indexed = new VideoBuffer(new Fake(), 1);
+        indexed.open(error -> {});
+        for (long at = 0; at < size; at += VideoBuffer.PART / 2) {
+            check(indexed.read(at, chunk, 0, 100) > 0 && indexed.read(500, chunk, 0, 100) == 100, "Data and index at " + at);
+        }
+        indexed.close();
+        check(asked.size() == 21, "Going back to the index downloads nothing twice: " + asked.size());
 
         Fake dead = new Fake();
         dead.drops = 1000;
