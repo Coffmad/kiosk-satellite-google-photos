@@ -36,12 +36,20 @@ final class Album {
         final int width;
         final int height;
         final long taken;
+        /** A Google Photos video, whose url also serves the video itself. Other services' videos are left out. */
+        final boolean video;
+        /** Length of a video in milliseconds, or 0 when unknown. */
+        final long duration;
 
         Photo(String id, String url, int width, int height, long taken) {
             this(Source.GOOGLE, id, url, "", width, height, taken);
         }
 
         Photo(Source source, String id, String url, String asset, int width, int height, long taken) {
+            this(source, id, url, asset, width, height, taken, false, 0);
+        }
+
+        Photo(Source source, String id, String url, String asset, int width, int height, long taken, boolean video, long duration) {
             this.source = source;
             this.id = id;
             this.url = url;
@@ -49,6 +57,8 @@ final class Album {
             this.width = width;
             this.height = height;
             this.taken = taken;
+            this.video = video;
+            this.duration = duration;
         }
     }
 
@@ -63,6 +73,8 @@ final class Album {
     private static final Pattern ITEM = Pattern.compile(
         "\\[\"([A-Za-z0-9_-]{16,})\",\\[\"(https://lh3\\.googleusercontent\\.com/[A-Za-z0-9_/-]+)\",(\\d+),(\\d+)"
             + "(?:(?:[^\\[\\]\"]|\\[[^\\[\\]]*\\])*\\],(\\d{9,14})[,\\]])?");
+    /** Present only on videos, with the length in milliseconds first, or null when Google does not know it. */
+    private static final Pattern VIDEO = Pattern.compile("\"76647426\":\\[(?:(\\d{1,12})[,\\]])?");
     private static final Pattern CANONICAL = Pattern.compile("<link\\s+rel=\"canonical\"\\s+href=\"([^\"]+)\"");
     private static final Pattern SHARE_PATH = Pattern.compile("/share/([A-Za-z0-9_-]+)");
     private static final Pattern KEY = Pattern.compile("[?&]key=([A-Za-z0-9_-]+)");
@@ -187,19 +199,46 @@ final class Album {
             // Profile pictures live under /a/. Album media is under /pw/ or the older bare path.
             if (url.startsWith("https://lh3.googleusercontent.com/a/") || photos.containsKey(id)) continue;
             long taken = matcher.group(5) == null ? 0 : Long.parseLong(matcher.group(5));
-            photos.put(id, new Photo(id, url, parse(matcher.group(3)), parse(matcher.group(4)), taken));
+            Matcher video = VIDEO.matcher(text).region(matcher.start(), itemEnd(text, matcher.start()));
+            boolean isVideo = video.find();
+            long duration = isVideo && video.group(1) != null ? Long.parseLong(video.group(1)) : 0;
+            photos.put(id, new Photo(Source.GOOGLE, id, url, "", parse(matcher.group(3)), parse(matcher.group(4)), taken, isVideo, duration));
             added++;
         }
         return added;
     }
 
+    /** Where the array starting at start closes, skipping brackets inside strings, or the end of a cut off text. */
+    private static int itemEnd(String text, int start) {
+        int depth = 0;
+        boolean quoted = false;
+        for (int i = start; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (quoted) {
+                if (c == '\\') i++;
+                else if (c == '"') quoted = false;
+            } else if (c == '"') quoted = true;
+            else if (c == '[') depth++;
+            else if (c == ']' && --depth == 0) return i + 1;
+        }
+        return text.length();
+    }
+
     /**
      * The image URL with Google's sizing options: within width x height, WebP when the server allows it. Quality 0
-     * keeps Google's default encoding. Otherwise it asks for that quality, 1 to 100.
+     * keeps Google's default encoding. Otherwise it asks for that quality, 1 to 100. For a video this is its still
+     * frame, without the play button Google draws on it by default.
      */
     static String sized(Photo photo, int width, int height, int quality) {
-        return photo.url + "=w" + Math.max(1, width) + "-h" + Math.max(1, height) + "-rw" + (quality > 0 ? "-l" + quality : "");
+        return photo.url + "=w" + Math.max(1, width) + "-h" + Math.max(1, height) + "-rw" + (photo.video ? "-no" : "")
+            + (quality > 0 ? "-l" + quality : "");
     }
+
+    /**
+     * MP4 streams of a video in the order to try them: 720p, then 360p. Google has 1080p for only some videos, and
+     * the original can be a format or size the tablet cannot play.
+     */
+    static String[] streams(Photo photo) { return new String[] {photo.url + "=m22", photo.url + "=m18"}; }
 
     private static int parse(String digits) {
         try {

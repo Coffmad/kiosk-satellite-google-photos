@@ -34,17 +34,24 @@ public final class NativeTest {
             + "981173106000,\"exampleHash000\",3600000]";
     }
 
+    static String video(String id, long ms) {
+        String item = item(id, 1080, 1920);
+        return item.substring(0, item.length() - 1) + ",{\"76647426\":[" + ms + ",null,1080,1920]}]";
+    }
+
     /** A Google album of three photos whose downloads are far beyond the HTML page limit. */
     static final class FakeHttp implements Http {
         final List<String> requests = new CopyOnWriteArrayList<>();
         /** Far beyond an HTML page's limit unless a test lowers it. */
         int imageBytes = 900_000;
+        /** Makes the second item a video of this length. */
+        long videoMs = -1;
         @Override public Response request(String url, String body, String type, Map<String, String> headers, int max) {
             requests.add(url);
             if (url.equals(SHORT)) {
                 String page = "<html><head><link rel=\"canonical\" href=\"https://photos.google.com/share/AF1QipAlbumIdentifier0123456789?key=Sharekey_0123-abc\">"
                     + "</head><script>AF_initDataCallback({data:[null,[" + item("AF1QipPhotoOne00000000", 4000, 3000) + ","
-                    + item("AF1QipPhotoTwo00000000", 3000, 4000) + "," + item("AF1QipPhotoThree000000", 1920, 1080) + "]]});</script></html>";
+                    + (videoMs < 0 ? item("AF1QipPhotoTwo00000000", 3000, 4000) : video("AF1QipPhotoTwo00000000", videoMs)) + "," + item("AF1QipPhotoThree000000", 1920, 1080) + "]]});</script></html>";
                 return new Response(200, "https://photos.google.com/share/AF1QipAlbumIdentifier0123456789?key=Sharekey_0123-abc",
                     page.getBytes(StandardCharsets.UTF_8));
             }
@@ -72,6 +79,7 @@ public final class NativeTest {
         volatile String nativeKey;
         final List<String> pages = new CopyOnWriteArrayList<>();
         volatile String status;
+        volatile boolean active;
         @Override public void publishScreensaverView(String key, String title, OverlayFactory factory) {
             check(GooglePhotosPlugin.KEY.equals(key) && GooglePhotosPlugin.TITLE.equals(title), "Same key and title as the HTML renderer");
             this.nativeKey = key;
@@ -84,7 +92,7 @@ public final class NativeTest {
                 Map<String, Object> info = new HashMap<>();
                 info.put("screenWidth", 2560); info.put("screenHeight", 1600);
                 callback.onResult(true, info, null);
-            } else callback.onResult(true, false, null);
+            } else callback.onResult(true, active, null);
         }
         @Override public void status(String message, boolean error) { status = message; }
         @Override public void showWindow(String title, String message, String buttonLabel) {}
@@ -124,6 +132,10 @@ public final class NativeTest {
         java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"));
         nativeSlideshow();
         fallbackOnOlderHosts();
+        videos();
+        videoBuffer();
+        touch();
+        stepping();
         screenKeepsLatestScene();
         System.out.println("NativeTest passed");
     }
@@ -194,6 +206,230 @@ public final class NativeTest {
         }
     }
 
+    /** Milliseconds until the plugin's next scheduled change. */
+    static long next(GooglePhotosPlugin plugin) {
+        try {
+            java.lang.reflect.Field field = GooglePhotosPlugin.class.getDeclaredField("pending");
+            field.setAccessible(true);
+            synchronized (plugin) {
+                java.util.concurrent.ScheduledFuture<?> pending = (java.util.concurrent.ScheduledFuture<?>) field.get(plugin);
+                return pending == null || pending.isDone() ? -1 : pending.getDelay(java.util.concurrent.TimeUnit.MILLISECONDS);
+            }
+        } catch (ReflectiveOperationException broken) {
+            throw new AssertionError(broken);
+        }
+    }
+
+    static boolean near(long value, long expected) { return value > expected - 3_000 && value <= expected; }
+
+    static void videos() throws Exception {
+        FakeHttp http = new FakeHttp();
+        http.videoMs = 40_000;
+        Host host = new Host();
+        host.active = true;
+        Map<String, Object> settings = settings(SHORT);
+        settings.put("order", "Album order");
+        GooglePhotosPlugin plugin = new GooglePhotosPlugin(http, new SourcesTest.FakeShrinker(), new FakeDecoder());
+        try {
+            plugin.start(host, settings);
+            Recorder view = new Recorder();
+            screenOf(host.factory).attach(view);
+            await(() -> view.last() != null && !view.last().isMessage() && near(next(plugin), 30_000), "Photo first, for the photo time");
+            check(view.last().current.video == null, "A photo has no video");
+            check(host.status.startsWith("2 photos and 1 video from 1 album"), "Status: " + host.status);
+
+            plugin.execute("next", Collections.<String, Object>emptyMap());
+            await(() -> view.last().current.video != null, "Video shown");
+            Native.Video video = view.last().current.video;
+            check(!video.sound && video.urls[0].endsWith("PhotoTwo00000000=m22"), "Muted 720p stream");
+            await(() -> near(next(plugin), 60_000), "Its length plus time to load: " + next(plugin));
+            video.listener.started(video);
+            check(near(next(plugin), 60_000), "Its length plus slack once started");
+
+            settings.put("videoMaxSeconds", 20);
+            settings.put("dateCaption", "Full date");
+            plugin.configure(settings);
+            await(() -> !view.last().current.caption.isEmpty() && near(next(plugin), 20_000), "A shorter limit counts from the start: " + next(plugin));
+            check(view.last().current.video == video, "A settings change does not restart the video");
+            // Only the caption changes, a while into the video. The video still stops when it would have.
+            Thread.sleep(4_000);
+            settings.put("dateCaption", "Off");
+            plugin.configure(settings);
+            await(() -> view.last().current.caption.isEmpty() && next(plugin) > 0, "Caption off");
+            Thread.sleep(100);
+            check(next(plugin) > 12_000 && next(plugin) < 16_500, "A display change keeps the video's deadline: " + next(plugin));
+
+            video.listener.failed(video);
+            check(next(plugin) > 20_000 && next(plugin) < 26_500, "A video that fails stays as long as a photo: " + next(plugin));
+            video.listener.ended(video);
+            await(() -> view.last().current.picture.photo.id.equals("AF1QipPhotoThree000000"), "The end moves on");
+            check(view.last().previous.video == video && view.last().current.video == null, "Fades from the video to the photo");
+            await(() -> near(next(plugin), 30_000), "Back to the photo time");
+            video.listener.ended(video);
+            check(near(next(plugin), 30_000), "A late report from an old video is ignored");
+
+            settings.put("videos", GooglePhotosPlugin.VIDEO_SKIP);
+            plugin.configure(settings);
+            await(() -> host.status.startsWith("2 photos from"), "Videos skipped: " + host.status);
+            settings.put("videos", GooglePhotosPlugin.VIDEO_STILL);
+            plugin.configure(settings);
+            await(() -> host.status.startsWith("2 photos and 1 video"), "Videos listed again");
+            for (int i = 0; i < 3; i++) {
+                int count = view.scenes.size();
+                plugin.execute("next", Collections.<String, Object>emptyMap());
+                await(() -> view.scenes.size() > count, "Next");
+                check(view.last().current.video == null, "Only a still frame");
+            }
+        } finally {
+            plugin.stop();
+        }
+    }
+
+    /** Parts arrive in order ahead of the player, dropped ones are asked for again, and the memory stays bounded. */
+    static void videoBuffer() throws Exception {
+        int size = 20 * VideoBuffer.PART + 1234;
+        List<Long> asked = new CopyOnWriteArrayList<>();
+        class Fake implements VideoBuffer.Fetcher {
+            volatile int drops;
+            volatile boolean aborted;
+            @Override public byte[] fetch(long start, long[] total) throws IOException {
+                asked.add(start / VideoBuffer.PART);
+                if (drops > 0) { drops--; throw new IOException("Dropped"); }
+                total[0] = size;
+                byte[] bytes = new byte[(int) Math.min(VideoBuffer.PART, size - start)];
+                for (int i = 0; i < bytes.length; i++) bytes[i] = (byte) ((start + i) * 31 >> 7);
+                return bytes;
+            }
+            @Override public void abort() { aborted = true; }
+        }
+        Fake fake = new Fake();
+        fake.drops = 2;
+        VideoBuffer buffer = new VideoBuffer(fake, 1);
+        List<String> ready = new CopyOnWriteArrayList<>();
+        buffer.open(error -> ready.add(String.valueOf(error)));
+        await(() -> asked.size() == 11, "Two drops, then nine parts ahead: " + asked);
+        Thread.sleep(50);
+        check(asked.size() == 11 && buffer.size() == size, "Waits for the player before going on: " + asked);
+        check(ready.equals(Collections.singletonList("null")), "Ready once: " + ready);
+        fake.drops = 3;
+        byte[] chunk = new byte[70_000];
+        long position = 0;
+        for (int n; (n = buffer.read(position, chunk, 0, chunk.length)) > 0; position += n) {
+            for (int i = 0; i < n; i += 997) check(chunk[i] == (byte) ((position + i) * 31 >> 7), "Right bytes at " + (position + i));
+        }
+        check(position == size, "Read to the end despite drops: " + position);
+        check(asked.size() == 21 + 5, "Each part downloaded once: " + asked.size());
+        buffer.close();
+        check(fake.aborted, "Closing stops the download");
+        try { buffer.read(0, chunk, 0, 1); throw new AssertionError("Read after close"); } catch (IOException expected) {}
+
+        // The player keeps going back to the index at the start of the file while it plays.
+        asked.clear();
+        VideoBuffer indexed = new VideoBuffer(new Fake(), 1);
+        indexed.open(error -> {});
+        for (long at = 0; at < size; at += VideoBuffer.PART / 2) {
+            check(indexed.read(at, chunk, 0, 100) > 0 && indexed.read(500, chunk, 0, 100) == 100, "Data and index at " + at);
+        }
+        indexed.close();
+        check(asked.size() == 21, "Going back to the index downloads nothing twice: " + asked.size());
+
+        Fake dead = new Fake();
+        dead.drops = 1000;
+        VideoBuffer broken = new VideoBuffer(dead, 1);
+        List<String> result = new CopyOnWriteArrayList<>();
+        broken.open(error -> result.add(error.getMessage()));
+        await(() -> result.equals(Collections.singletonList("Dropped")), "Gives up after a few tries");
+        try { broken.read(0, chunk, 0, 1); throw new AssertionError("Read from a failed download"); } catch (IOException expected) {}
+    }
+
+    /** A host that hands touches over gets a view that closes the screensaver itself. Others keep the touches. */
+    static void touch() throws Exception {
+        List<String> commands = new CopyOnWriteArrayList<>();
+        Host host = new Host() {
+            @Override public void publishScreensaverView(String key, String title, OverlayFactory factory, boolean touch, boolean alarms, boolean closes) {
+                check(touch && !alarms && closes, "Every touch, no alarms");
+                publishScreensaverView(key, title, factory);
+            }
+            @Override public void executeCommand(String command, Map<String, Object> arguments, CommandCallback callback) {
+                commands.add(command);
+                super.executeCommand(command, arguments, callback);
+            }
+        };
+        java.lang.reflect.Field field = SlideshowView.Factory.class.getDeclaredField("controls");
+        field.setAccessible(true);
+        GooglePhotosPlugin plugin = new GooglePhotosPlugin(new FakeHttp(), new SourcesTest.FakeShrinker(), new FakeDecoder());
+        try {
+            plugin.start(host, settings(SHORT));
+            ((Native.Controls) field.get(host.factory)).close();
+            check(commands.contains("stopScreensaver"), "A touch closes the screensaver: " + commands);
+        } finally {
+            plugin.stop();
+        }
+        Host older = new Host();
+        plugin = new GooglePhotosPlugin(new FakeHttp(), new SourcesTest.FakeShrinker(), new FakeDecoder());
+        try {
+            plugin.start(older, settings(SHORT));
+            check(older.factory != null && field.get(older.factory) == null, "No touches on an older host");
+        } finally {
+            plugin.stop();
+        }
+    }
+
+    static String shownId(Recorder view) {
+        Native.Scene scene = view.last();
+        return scene == null || scene.isMessage() ? "" : scene.current.picture.photo.id;
+    }
+
+    /** Going back returns through the photos shown, also in shuffle order, and forward again before new ones. */
+    static void stepping() throws Exception {
+        FakeHttp http = new FakeHttp();
+        List<String> subscriptions = new CopyOnWriteArrayList<>();
+        Host slides = new Host() {
+            @Override public void subscribe(String event) { subscriptions.add(event); }
+        };
+        slides.active = true;
+        GooglePhotosPlugin plugin = new GooglePhotosPlugin(http, new SourcesTest.FakeShrinker(), new FakeDecoder());
+        Map<String, Object> none = Collections.emptyMap();
+        try {
+            plugin.start(slides, settings(SHORT));
+            check(subscriptions.contains("screensaver.slide"), "Follows Home Assistant's slide buttons");
+            Recorder view = new Recorder();
+            screenOf(slides.factory).attach(view);
+            List<String> seen = new ArrayList<>();
+            for (int i = 0; i < 3; i++) {
+                await(() -> !shownId(view).isEmpty() && !seen.contains(shownId(view)), "A new photo each time: " + seen);
+                seen.add(shownId(view));
+                if (i < 2) plugin.execute("next", none);
+            }
+            // The prefetch after the last photo is over once the timer runs again.
+            await(() -> near(next(plugin), 30_000), "Settled");
+            int downloads = 0;
+            for (String url : http.requests) if (url.startsWith(LH3)) downloads++;
+            int before = downloads;
+            plugin.execute("previous", none);
+            await(() -> shownId(view).equals(seen.get(1)), "Back one");
+            check(view.last().previous.picture.photo.id.equals(seen.get(2)), "Fades from the photo left");
+            await(() -> near(next(plugin), 30_000), "The full time again");
+            plugin.onEvent("ks.screensaver.slide", Collections.<String, Object>singletonMap("direction", "next"));
+            await(() -> shownId(view).equals(seen.get(2)), "Forward to the same photo");
+            int after = 0;
+            for (String url : http.requests) if (url.startsWith(LH3)) after++;
+            check(after == before, "Flipping between two photos downloads nothing: " + before + " to " + after);
+            plugin.onEvent("ks.screensaver.slide", Collections.<String, Object>singletonMap("direction", "previous"));
+            plugin.onEvent("ks.screensaver.slide", Collections.<String, Object>singletonMap("direction", "previous"));
+            await(() -> shownId(view).equals(seen.get(0)), "Two quick steps back");
+            await(() -> next(plugin) > 0, "Settled at the oldest");
+            plugin.execute("previous", none);
+            Thread.sleep(200);
+            check(shownId(view).equals(seen.get(0)), "Nothing before the first photo");
+            check(next(plugin) > 0, "The slideshow goes on");
+            plugin.execute("next", none);
+            await(() -> shownId(view).equals(seen.get(1)), "Forward through the ones already seen");
+        } finally {
+            plugin.stop();
+        }
+    }
+
     static void fallbackOnOlderHosts() throws Exception {
         FakeHttp http = new FakeHttp();
         http.imageBytes = 50_000;
@@ -221,6 +457,11 @@ public final class NativeTest {
         screen.detach(late);
         screen.show(Native.Scene.message("Four", ""));
         check(late.scenes.size() == 2 && screen.displays() == 0, "Destroyed views get nothing more");
+        check(screen.volume() == 0.5f, "Half volume at first");
+        screen.setVolume(1.7f);
+        check(screen.volume() == 1, "A drag past the top is full volume");
+        screen.setVolume(-3);
+        check(screen.volume() == 0 && Native.gain(0) == 0 && Native.gain(1) == 1, "A drag past the bottom is silence");
 
         Album.Photo photo = new Album.Photo("p", LH3 + "p", 100, 100, 0);
         Native.Picture a = new Native.Picture(null, null, photo, 100, 100, 50, 50);

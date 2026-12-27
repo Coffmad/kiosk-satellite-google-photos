@@ -12,7 +12,8 @@
   "icon": "icon.png",
   "capabilities": [
     "screensaver",
-    "host.read"
+    "host.read",
+    "host.control"
   ],
   "settings": [
     {
@@ -115,6 +116,46 @@
       "visibleWhen": {
         "key": "zoom",
         "equals": true
+      }
+    },
+    {
+      "key": "videos",
+      "type": "select",
+      "title": "Google Photos videos",
+      "default": "Play",
+      "options": [
+        "Play",
+        "Show a still frame",
+        "Skip"
+      ],
+      "group": "Videos",
+      "description": "Playing needs Kiosk Satellite 2026.10.35 or newer. Older versions show a still frame. Videos from other services are always skipped."
+    },
+    {
+      "key": "videoMaxSeconds",
+      "type": "number",
+      "title": "Play each video for at most",
+      "default": 60,
+      "min": 5,
+      "max": 600,
+      "step": 5,
+      "unit": "s",
+      "group": "Videos",
+      "description": "A shorter video plays once to its end. A longer one moves on to the next photo after this time.",
+      "visibleWhen": {
+        "key": "videos",
+        "equals": "Play"
+      }
+    },
+    {
+      "key": "videoSound",
+      "type": "boolean",
+      "title": "Play video sound",
+      "default": false,
+      "group": "Videos",
+      "visibleWhen": {
+        "key": "videos",
+        "equals": "Play"
       }
     },
     {
@@ -221,6 +262,10 @@
       "title": "Next photo"
     },
     {
+      "id": "previous",
+      "title": "Previous photo"
+    },
+    {
       "id": "reload",
       "title": "Reload albums"
     }
@@ -231,6 +276,9 @@
     },
     {
       "title": "Timing"
+    },
+    {
+      "title": "Videos"
     },
     {
       "title": "Photo fit and cropping"

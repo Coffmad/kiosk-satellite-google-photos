@@ -38,18 +38,53 @@ final class Native {
         @Override public Album.Photo photo() { return photo; }
     }
 
+    /** What touches do, for a view that gets every one of them. Called on the main thread. */
+    interface Controls {
+        void close();
+        /** 1 for the next photo, -1 for the previous one. */
+        void step(int direction);
+    }
+
+    /** Hears how a video goes, on the main thread. */
+    interface VideoListener {
+        /** The first frame is on screen. */
+        void started(Video video);
+        void ended(Video video);
+        /** The video cannot play, and its still frame stays up. */
+        void failed(Video video);
+    }
+
+    /** A video to play over its still frame. One object for each time a video is shown. */
+    static final class Video {
+        /** Addresses to try in order. */
+        final String[] urls;
+        final boolean sound;
+        final VideoListener listener;
+
+        Video(String[] urls, boolean sound, VideoListener listener) {
+            this.urls = urls;
+            this.sound = sound;
+            this.listener = listener;
+        }
+    }
+
     /** One photo as it appears on screen. Start is when it first showed, which drives its slow zoom. */
     static final class Layer {
         final Picture picture;
         final Slides.Fit fit;
         final String caption;
         final long start;
+        /** The video to play over the picture, or null for a photo. */
+        final Video video;
 
-        Layer(Picture picture, Slides.Fit fit, String caption, long start) {
+        Layer(Picture picture, Slides.Fit fit, String caption, long start) { this(picture, fit, caption, start, null); }
+
+        Layer(Picture picture, Slides.Fit fit, String caption, long start, Video video) {
             this.picture = picture;
             this.fit = fit;
             this.caption = caption == null ? "" : caption;
             this.start = start;
+            this.video = video;
         }
     }
 
@@ -87,6 +122,9 @@ final class Native {
         Picture decode(byte[] image, int maxWidth, int maxHeight, Album.Photo photo, int originX, int originY) throws IOException;
     }
 
+    /** The player volume for a slider position. Hearing is not linear, so squaring makes the steps sound even. */
+    static float gain(float level) { return level * level; }
+
     /** A view on screen that draws scenes. Called from the worker, so implementations hand over to the main thread. */
     interface Display {
         void show(Scene scene);
@@ -96,6 +134,12 @@ final class Native {
     static final class Screen {
         private final List<Display> displays = new CopyOnWriteArrayList<>();
         private volatile Scene scene;
+        /** Where the volume slider stands, 0 to 1. Kept here so that it outlasts the view, until the plugin restarts. */
+        private volatile float volume = 0.5f;
+
+        float volume() { return volume; }
+
+        void setVolume(float level) { volume = Math.max(0, Math.min(1, level)); }
 
         void show(Scene next) {
             scene = next;

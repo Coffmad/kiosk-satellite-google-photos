@@ -7,6 +7,7 @@ A [Kiosk Satellite](https://github.com/jxlarrea/kiosk-satellite) plugin that tur
 - Shuffle shows every photo once before repeating, or play in album order.
 - Separate fit settings for horizontal and vertical photos: fill the screen, or show the whole photo over a blurred copy of itself or a plain color.
 - A crop limit, so panoramas and portraits are never cropped beyond what you allow, and a choice of which part stays in view.
+- Plays Google Photos videos, muted unless you turn their sound on.
 - Adjustable time per photo, crossfade duration and optional slow zoom (Ken Burns) effect.
 - Optional date-taken caption.
 - Photos show at your screen's full resolution, downloaded one ahead so each change is instant.
@@ -68,6 +69,14 @@ The plugin subpage shows how many photos were found, or why an album could not b
 | Slow zoom | Slowly zooms each photo while it shows. Turn it off if older tablets stutter |
 | Zoom amount | 5% to 30% over the photo's time on screen |
 
+**Videos**
+
+| Setting | What it does |
+| --- | --- |
+| Google Photos videos | **Play**, **Show a still frame** or **Skip**. Default Play |
+| Play each video for at most | 5 seconds to 10 minutes, default 60 seconds. A shorter video plays once to its end |
+| Play video sound | Off by default. On Kiosk Satellite 2026.12.34 and later, a button in the bottom right corner of a playing video turns its sound on or off. While the sound is on, a slider above the button sets the volume, within the tablet's own media volume. The next video starts with this setting again, at the same volume. A touch anywhere else closes the screensaver as usual |
+
 **Photo fit and cropping**
 
 | Setting | What it does |
@@ -88,7 +97,9 @@ The plugin subpage shows how many photos were found, or why an album could not b
 
 ### Actions
 
-**Next photo** and **Reload albums** can be assigned to gestures, the kiosk drawer or Home Assistant buttons from the plugin subpage.
+**Next photo**, **Previous photo** and **Reload albums** can be assigned to gestures, the kiosk drawer or Home Assistant buttons from the plugin subpage.
+
+On Kiosk Satellite 2026.12.34 and later you can also swipe on the screensaver: left for the next photo or video, right for the previous one. A tap still closes it. Home Assistant's **Screensaver next slide** and **Screensaver previous slide** buttons do the same. Going back works through the last 50 photos shown, also with **Shuffle**.
 
 ## How it works and its limits
 
@@ -96,13 +107,13 @@ On Kiosk Satellite 2026.10.35 and later, the plugin draws the screensaver native
 
 - **Photo sizes.** Google Photos, OneDrive and Amazon Photos resize each photo for your screen on their servers. Nextcloud, Dropbox and Flickr offer fixed sizes, and the plugin takes the smallest one that covers your screen and shrinks it on the tablet. iCloud only offers full-size photos, which the plugin downloads and shrinks. Synology's largest preview is about 1280 pixels, so Synology photos show at up to that size.
 - **Page size on older Kiosk Satellite versions.** Before 2026.10.35, a screensaver page can be at most 512 KB, and a crossfade page holds two photos, so each photo gets about 250 KB. A highly detailed photo that does not fit is requested again, smaller by default, or at stronger compression and full resolution when **When a photo is too large** is set to reduce quality. **Cut** holds only one photo per page and so allows roughly twice the detail. Updating Kiosk Satellite removes this limit.
-- **Videos.** OneDrive, iCloud, Dropbox, Amazon Photos, Flickr, Nextcloud and Synology videos are skipped. Google Photos does not say which items are videos, so they show as a still frame. RAW camera files are skipped too.
+- **Videos.** OneDrive, iCloud, Dropbox, Amazon Photos, Flickr, Nextcloud and Synology videos are skipped. Google Photos videos play at 720p on Kiosk Satellite 2026.10.35 and later, starting over their still frame once the crossfade is done. They download in 1 MB parts a few seconds ahead, kept only in memory. A video that cannot play stays a still frame for the usual time per photo, and older Kiosk Satellite versions always show the still frame. RAW camera files are skipped too.
 - **Dates.** Every service except Dropbox reports when a photo was taken, for the date caption.
 - **Unofficial access.** Nextcloud and ownCloud are read through their documented public share interface, and Flickr through its official API. The other services offer no official way to read a shared album without signing in, so the plugin uses the same public pages and web services that each service's own album page uses in a browser. If a service changes them, its albums may stop loading until the plugin is updated. Private and password-protected links cannot be read: Google Photos `photos.google.com/album/...` links, work or school OneDrive, iCloud albums without Public Website, and Nextcloud, ownCloud or Synology shares with a password.
 - **Large albums.** iCloud can take up to half a minute to list a few hundred photos, and a Nextcloud share with many subfolders takes a moment per folder, so the first photo of a big album takes a little longer to appear. Later changes only list the album again every few hours.
-- **Data use.** Photos download only while this screensaver mode is on screen and the display is on, plus one photo ahead. At the default 30 seconds per photo that is about 120 photos an hour, typically 100 to 300 KB each from most services, and the full photo, often 0.5 to 3 MB, from iCloud.
+- **Data use.** Photos download only while this screensaver mode is on screen and the display is on, plus one photo ahead. At the default 30 seconds per photo that is about 120 photos an hour, typically 100 to 300 KB each from most services, and the full photo, often 0.5 to 3 MB, from iCloud. A playing video streams roughly 10 to 30 MB a minute.
 - **Privacy.** Anyone with a shared album link can view the album. The plugin sends requests only to the service each link belongs to:
-  - Google Photos: `photos.app.goo.gl`, `photos.google.com` and `lh3.googleusercontent.com`
+  - Google Photos: `photos.app.goo.gl`, `photos.google.com` and `lh3.googleusercontent.com`, plus `*.googlevideo.com` for playing videos
   - OneDrive: `1drv.ms`, `onedrive.live.com`, `api-badgerp.svc.ms` (an anonymous viewer token, the same one the OneDrive website uses for shared links) and `my.microsoftpersonalcontent.com`
   - iCloud: `*-sharedstreams.icloud.com` and `*.icloud-content.com`
   - Dropbox: `www.dropbox.com` and `*.previews.dropboxusercontent.com`
